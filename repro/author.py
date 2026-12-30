@@ -354,6 +354,18 @@ def verify_views(work, plan):
                 require(len(list(path.iterdir())) == plan["count"], f"Wrong number of inputs in {path}")
 
 
+def test_order(mvtec, p, roster):
+    # test-localization.py names files by batch index; use the launch filesystem's order.
+    names = []
+    for label in os.listdir(mvtec / p / "test"):
+        files = sorted(os.listdir(mvtec / p / "test" / label), key=lambda x: int(x[:3]))
+        if label != "good":
+            files = files[len(files) // 3 :]
+            require(files == roster[label]["test"], "Wrong test membership")
+        names.extend(f"{p}/test/{label}/{f}" for f in files)
+    return names
+
+
 def evaluate(source, work, mvtec, task, p, portable):
     """The original test script clears ./result. Each invocation gets its own fresh cwd."""
     import torch
@@ -397,6 +409,8 @@ def evaluate(source, work, mvtec, task, p, portable):
             "Original training uses cuda:6. Use --portable-device on a smaller machine.",
         )
         out.mkdir(parents=True)
+        names = test_order(mvtec, p, plan["roster"][p])
+        dump(out / "evaluation-order.json", names)
         script = source / "eval/train-localization.py"
         if portable:
             # Only the device index changes. Use a private copy beside the original unet_utils.
@@ -435,6 +449,8 @@ def evaluate(source, work, mvtec, task, p, portable):
             else os.environ.get("CUDA_VISIBLE_DEVICES", "0,1,2,3,4,5,6").split(",")[6],
         )
         require((out / "result.csv").is_file(), "Missing native scores")
+        require(names == test_order(mvtec, p, plan["roster"][p]), "Test file enumeration changed")
+        require(len(list((out / "result").glob("*_mask.jpg"))) == len(names), "Incomplete test images")
 
 
 def main(argv):

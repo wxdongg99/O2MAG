@@ -59,6 +59,12 @@ figcaption{margin-top:6px;font-weight:600}figcaption small{font-weight:400}.mask
 <input id="layer" type="range" min="0" max="15" value="11" aria-label="层编号"><b id="where"></b></div>
 <div class="grid three" id="layers"></div>
 </section>
+<section id="unet" hidden>
+<h2>04　真实图上的原生定位结果</h2>
+<p>作者测试脚本保存的 512 × 256 拼图。左侧为 U-Net 缺陷响应的红色叠加，右侧是对应人工标注。按作者的测试集选轮规则加载单个权重。这里不使用工程对照的三种子均值。</p>
+<div class="bar"><select id="realType" aria-label="真实缺陷类别"></select><input id="realIx" type="range" min="0" value="0" aria-label="真实样本"><span id="realId"></span></div>
+<a id="realLink" target="_blank"><img style="width:100%;max-width:800px;margin:auto" id="real" alt="原版定位叠加和人工标注"></a>
+</section>
 </main>
 <script>
 const experiment=_NATIVE_REPORT_, {rows,attention}=experiment
@@ -151,6 +157,21 @@ function layers(){
   tiles("layers",["正常分支","参考分支","目标分支"].map((label,j)=>[label,stem+j+".png"]))
 }
 if(attention){ui("cross").hidden=false;ui("time").oninput=draw;ui("feature").onchange=ui("layer").oninput=layers;draw();layers()}
+const testSet=experiment.test,realType=ui("realType"),realIx=ui("realIx")
+function showReal(reset=false){
+  const files=testSet[realType.value]
+  realIx.max=files.length-1
+  if(reset)realIx.value=0
+  const item=files[+realIx.value]
+  ui("real").src=ui("realLink").href=item.path
+  txt("realId",item.name+"　"+(+realIx.value+1)+" / "+files.length)
+}
+if(Object.keys(testSet).length){
+  ui("unet").hidden=false
+  const link=document.createElement("a");link.href="#unet";link.textContent="真实图定位";document.querySelector("nav").append(link)
+  for(const key of Object.keys(testSet).sort())realType.add(new Option(key.replace("/"," / ").replaceAll("_"," "),key))
+  realType.onchange=()=>showReal(true);realIx.oninput=()=>showReal();showReal(true)
+}
 sample(true)
 </script>
 </html>

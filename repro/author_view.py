@@ -8,6 +8,45 @@ from repro.author import check_inputs, check_outputs, origin, plan_for, target
 from repro.common import atomic, read, require, sha
 
 
+def predictions(work, mvtec, plan):
+    """Read untouched evaluation strips. Validate that the right half shows the expected annotation."""
+    import cv2
+    import numpy as np
+    from PIL import Image
+
+    groups = {}
+    for p, parts in plan["roster"].items():
+        folder = work / "evaluation" / f"localization-{p}"
+        if not (folder / "result.csv").exists():
+            continue
+        order = read(folder / "evaluation-order.json")
+        expected = {
+            f"{p}/test/{label}/{name}" for label, part in parts.items() for name in part["test"]
+        }
+        expected.update(f"{p}/test/good/{f.name}" for f in (mvtec / p / "test/good").glob("*.png"))
+        require(set(order) == expected and len(order) == len(expected), "Changed test membership")
+        for idx, name in enumerate(order):
+            label = Path(name).parent.name
+            file = folder / "result" / f"{p}_{idx}_mask.jpg"
+            with Image.open(file) as image:
+                require(image.size == (512, 256), file)
+                actual = np.asarray(image.convert("L"))[:, 256:] > 127
+            if label == "good":
+                require(not actual.any(), name)
+            else:
+                gt = mvtec / p / "ground_truth" / label / (Path(name).stem + "_mask.png")
+                target = cv2.resize(cv2.imread(str(gt), cv2.IMREAD_GRAYSCALE), (256, 256)) > 127
+                # The upstream output strip is a JPEG. Ignore small edge quantization differences.
+                require(
+                    (actual & target).sum() >= 0.90 * (actual | target).sum(),
+                    f"Mislabeled overlay {name}",
+                )
+            groups.setdefault(p + "/" + label, []).append(
+                dict(name=Path(name).name, path=file.relative_to(work).as_posix())
+            )
+    return groups
+
+
 def view(work, mvtec):
     from repro.gallery import viewport
     from repro.diagnostics import binary
@@ -83,6 +122,7 @@ def view(work, mvtec):
         ui=optional("ui"),
         notebook=optional("notebook"),
         attention=optional("attention"),
+        test=predictions(work, mvtec, plan),
     )
     text = Path(__file__).with_name("author_view.html").read_text()
     data = json.dumps(report, ensure_ascii=False, allow_nan=False).replace("<", "\\u003c")

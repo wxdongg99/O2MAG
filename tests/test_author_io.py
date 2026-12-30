@@ -95,3 +95,39 @@ class NativeFiles(unittest.TestCase):
         path.with_suffix(".sha256").write_text("stale")
         with self.assertRaises(ValueError):
             author.plan_for(self.root)
+
+    def test_test_strips_follow_the_recorded_directory_order(self):
+        from repro.author_view import predictions
+
+        data = self.root / "mvtec"
+        test = data / "p/test"
+        (test / "good").mkdir(parents=True)
+        (test / "d").mkdir()
+        (test / "good/000.png").touch()
+        for i in range(3):
+            (test / "d" / f"{i:03d}.png").touch()
+        roster = {"d": {"support": ["000.png"], "test": ["001.png", "002.png"]}}
+        with patch(
+            "repro.author.os.listdir",
+            side_effect=[["good", "d"], ["000.png"], ["002.png", "000.png", "001.png"]],
+        ):
+            names = author.test_order(data, "p", roster)
+        self.assertEqual(names, ["p/test/good/000.png", "p/test/d/001.png", "p/test/d/002.png"])
+        out = self.root / "evaluation/localization-p"
+        dump(out / "evaluation-order.json", names)
+        (out / "result").mkdir()
+        (out / "result.csv").touch()
+        masks = data / "p/ground_truth/d"
+        masks.mkdir(parents=True)
+        for i in range(3):
+            image = np.zeros((256, 512), np.uint8)
+            if i:
+                image[64 * i : 64 * i + 50, 280:370] = 255
+                Image.fromarray(image[:, 256:]).save(masks / f"{i:03d}_mask.png")
+            Image.fromarray(image).convert("RGB").save(out / f"result/p_{i}_mask.jpg")
+        plan = dict(roster=dict(p=roster))
+        accepted = predictions(self.root, data, plan)
+        self.assertEqual(accepted["p/d"][0]["name"], "001.png")
+        dump(out / "evaluation-order.json", names[::-1])
+        with self.assertRaises(ValueError):
+            predictions(self.root, data, plan)
