@@ -27,13 +27,17 @@ input[type=checkbox]{width:16px;height:16px;margin:0}#state{line-height:1.55}
 .box{position:relative;width:100%;aspect-ratio:1;overflow:hidden;background:#e8edef;display:block;border:1px solid var(--line);border-radius:3px}
 .box img{position:absolute;max-width:none;top:0;left:0;width:100%;height:auto}
 
-.box .tint{position:absolute;inset:0;background:#ff622a;opacity:.47;display:none;mask-mode:luminance;mask-size:100% 100%;mask-repeat:no-repeat}
+.box .tint{pointer-events:none;display:none;filter:url(#paint);opacity:.55}
 .showmask .box .tint{display:block}figcaption{padding:4px 0 0}
 .hint{padding:14px 0;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
 details>p{max-width:1110px;margin:8px 0}
 @media(max-width:1110px){main{padding:18px}.row{grid-template-columns:repeat(5,minmax(0,1fr));gap:9px}.stat{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:10px}#nav{min-width:min(100%,325px)}.stat small{margin-right:8px}}
 @media(max-width:690px){main{padding:12px}.row{grid-template-columns:repeat(2,minmax(0,1fr))}.row figure:last-child{grid-column:1/-1;max-width:390px}.box{max-width:500px}.tools{gap:8px}.tools>label{width:100%;justify-content:space-between}#nav{flex-basis:100%}#idx{min-width:45px}h1{font-size:21px}button,select{padding:6px}.stat h2{width:100%}#id{width:72px}.tools select{max-width:75%}}
 </style>
+<svg aria-hidden="true" width="0" height="0" style="position:absolute">
+<defs><filter id="paint" color-interpolation-filters="sRGB">
+<feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 0.32  0 0 0 0 0.08  1 0 0 0 0"/>
+</filter></defs></svg>
 <main>
 <header>
 <div><h1>O2MAG · 配对生图检查</h1><p class="sub">MVTec AD　/　同一正常底图、编辑种子和参考池　/　仅更换目标掩膜来源</p></div>
@@ -71,8 +75,8 @@ const n=Object.values(db).reduce((n,items)=>n+items.length,0);
 $("progress").textContent=(n===4000?"已齐全　":"当前可查看　")+n.toLocaleString()+" / 4,000 对";
 function tile(src,caption,box,mask) {
   const [x,y,w]=box||[0,0,1], style="left:"+(-100*x/w)+"%;top:"+(-100*y/w)+"%;width:"+(100/w)+"%";
-  const position = w>=1 ? "0 0" : (x/(1-w)*100)+"% "+(y/(1-w)*100)+"%";
-  const tint=mask?`<span class="tint" style="mask-image:url('${mask}');mask-size:${100/w}%;mask-position:${position}"></span>`:"";
+  // File URLs allow image elements but may reject external CSS masks on an opaque origin.
+  const tint=mask?'<img class="tint" aria-hidden="true" src="'+mask+'" alt="" style="'+style+'">':"";
   return `<figure><a class="box" href="${src}" rel="noopener" target="_blank"><img src="${src}" alt="${caption}" style="${style}">${tint}</a><figcaption>${caption}</figcaption></figure>`;
 }
 function render(j) {
