@@ -25,6 +25,11 @@ figure img{width:100%;height:100%;display:block;object-fit:contain}
 figcaption small{font-weight:400} #prompt{font:14px/1.5 ui-monospace,monospace}
 .meta{padding:13px 0;border-bottom:1px solid #ccd7d4}
 a{color:#095f56;text-underline-offset:3px} button:hover,a:hover{color:#097b67}
+.review{background:white;border-radius:9px;align-self:stretch;padding:16px}
+.vote{display:flex;justify-content:space-between;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid #e1e7e4}
+.vote span{font-size:13px;color:#647372}.miss{color:#9c3b18;font-weight:600}
+.ramp{background:linear-gradient(90deg,#000004,#320a5e,#781c6d,#bc3754,#ed6925,#fbb61a,#fcffa4);height:6px;margin-top:6px}
+#probe{border-bottom:1px solid #ccd7d4;padding-bottom:18px}#case{font-family:ui-monospace,monospace}
 .overflow{overflow:auto}
 table{width:100%;background:white;border-collapse:collapse;white-space:nowrap;font-size:14px}
 th,td{text-align:right;padding:10px 14px;border-bottom:1px solid #e3e7e6}
@@ -65,6 +70,24 @@ svg{display:block;width:100%;height:auto}
 <h2>留出集表现</h2><p id="protocol"></p>
 <div class="overflow"><table><thead><tr><th>产品</th><th>分类 Top-1</th><th>AP-I</th><th>AUROC-P</th><th>AP-P</th><th>F1-P</th><th>PRO</th></tr></thead><tbody id="rows"></tbody></table></div>
 <p>分类仅用合成缺陷微调 ResNet-34。定位用 U-Net，训练时按 50% 正常、10% 真实参考缺陷、40% 合成缺陷抽样。</p>
+<section id="probe" hidden>
+<div class="line"><h2>真实留出图复核</h2><a href="votes.csv">逐图分类预测</a></div>
+<div class="bar">
+<select id="truth" aria-label="留出图真实类别"></select>
+<button id="back" aria-label="上一张留出图">←</button>
+<input type="range" id="inspect" min="0" value="0" aria-label="留出图序号">
+<button id="forward" aria-label="下一张留出图">→</button>
+<span id="holdCount"></span>
+</div>
+<div class="board">
+<figure><a target="_blank"><img id="realPhoto" alt="真实测试图"></a><figcaption>定位输入<small id="case"></small></figcaption></figure>
+<figure><a target="_blank"><img id="realMask" alt="人工标注掩膜"></a><figcaption>人工标注<small>AP-P 口径</small></figcaption></figure>
+<figure><a target="_blank"><img id="realScore" alt="U-Net 目标概率均值"></a><figcaption>平均缺陷概率<small id="top"></small></figcaption>
+<div class="ramp"></div><div class="line"><small>0</small><small>0.5</small><small>1</small></div></figure>
+<div class="review"><strong>末轮分类预测</strong><p id="truthLabel"></p><div id="votes"></div></div>
+</div>
+<p>热图是各个种子第 200 轮的逐像素预测均值，所有图使用同一色标。主表先逐种子评分再取平均。正常图只参与定位评测。</p>
+</section>
 <h2>逐轮变化</h2>
 <p>下图联动当前产品。横轴为下游训练轮次，纵轴为留出集指标。曲线只用来复核，主表固定取最后一轮。</p>
 <div class="charts" id="charts"></div>
@@ -89,6 +112,37 @@ function crop(ids,box){
     style.transform="scale("+(1/w)+") translate("+(-100*x)+"%,"+(-100*y)+"%)"
   }
 }
+const truth=get("truth"), inspect=get("inspect")
+function cases(){
+  const [p,d]=truth.value.split("/")
+  return scores.products[p].localization.examples[d]
+}
+function displayCase(reset=false){
+  const items=cases()
+  inspect.max=items.length-1
+  if(reset)inspect.value=0
+  const i=Number(inspect.value), e=items[i], d=truth.value.split("/")[1]
+  text("holdCount",(i+1)+" / "+items.length)
+  text("case",e.id.split("/").at(-1))
+  text("top","最高 "+e.peak.toFixed(3))
+  text("truthLabel","真实类别　"+(d==="good"?"正常":d.replaceAll("_"," ")))
+  setPic("realPhoto",e.folder+"/photo.png")
+  setPic("realMask",e.folder+"/mask.png")
+  setPic("realScore",e.folder+"/mean.png")
+  const box=get("votes")
+  box.replaceChildren()
+  if(d==="good")box.textContent="不适用"
+  e.pred.forEach((v,j)=>{
+    const div=document.createElement("div"), a=document.createElement("span"), b=document.createElement("b")
+    div.className="vote";a.textContent="种子 "+scores.seeds[j]
+    b.className=v===d?"":"miss"
+    b.textContent=(v===d?"✓ ":"× ")+v.replaceAll("_"," ")
+    div.append(a,b);box.append(div)
+  })
+}
+function stepCase(by){inspect.value=(Number(inspect.value)+by+cases().length)%cases().length;displayCase()}
+truth.onchange=()=>displayCase(true);inspect.oninput=()=>displayCase()
+get("back").onclick=()=>stepCase(-1);get("forward").onclick=()=>stepCase(1)
 function chart(p,task,title){
   const series=scores.products[p][task].seeds, n=series[0].trajectory.length
   const x=i=>39+438*i/(n-1), y=v=>153-138*v
@@ -131,6 +185,7 @@ function show(change=false){
   }
   if(scores&&change){
     let p=select.value.split("/")[0]
+    if(!get("probe").hidden){truth.value=select.value;displayCase(true)}
     get("charts").innerHTML=chart(p,"classification",p+" · 分类 Top-1 (%)")+chart(p,"localization",p+" · 定位 AP-P (%)")
   }
 }
@@ -143,6 +198,13 @@ if(scores){
   const fmt=r=>r.mean.toFixed(2)+(r.sd==null?"":" ± "+r.sd.toFixed(2))
   text("protocol","固定第 30 轮分类与第 200 轮定位。表中为百分数，± 表示 "+scores.seeds.length+" 个下游种子间的样本标准差。")
   for(let [p,r] of Object.entries(scores.products)){
+    if(r.localization.examples){
+      get("probe").hidden=false
+      for(let d of Object.keys(r.localization.examples)){
+        const value=p+"/"+d
+        truth.add(new Option(p+"  /  "+(d==="good"?"正常":d.replaceAll("_"," ")),value))
+      }
+    }
     addRow("rows",[p,fmt(r.classification.final.accuracy),...["ap_i","auroc_p","ap_p","f1_p","pro_p"].map(k=>fmt(r.localization.final[k]))])
     if(r.background)addRow("quality",[p+" · 未编辑底图",...["kid_all","kid_holdout","ic_lpips"].map(k=>r.background[k]==null?"—":r.background[k].toFixed(k=="ic_lpips"?4:2)),"—","—"])
     addRow("quality",[p,...["kid_all","kid_holdout","ic_lpips","inside","outside"].map(k=>r.quality[k]==null?"—":r.quality[k].toFixed(k=="ic_lpips"?4:2))])
@@ -153,8 +215,8 @@ get("zoom").onchange=()=>show()
 get("overlay").onchange=e=>get("photos").classList.toggle("show",e.target.checked)
 function move(by){slider.value=(Number(slider.value)+by+group().length)%group().length;show()}
 get("previous").onclick=()=>move(-1);get("next").onclick=()=>move(1)
-document.addEventListener("keydown",e=>{if(e.target===select||e.target===slider)return
-  if(["ArrowRight","ArrowLeft"].includes(e.key)){e.preventDefault();move(e.key==="ArrowRight"?1:-1)}})
+document.addEventListener("keydown",e=>{if(e.target===select||e.target===slider||e.target===truth||e.target===inspect)return
+  if(["ArrowRight","ArrowLeft"].includes(e.key)){e.preventDefault();(get("probe").contains(e.target)?stepCase:move)(e.key==="ArrowRight"?1:-1)}})
 show(true)
 </script>
 </html>

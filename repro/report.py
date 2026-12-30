@@ -9,6 +9,7 @@ import numpy as np
 
 from repro import checks, downstream, metrics, quality
 from repro.diagnostics import classification_fit, write_details
+from repro.inspection import export_holdout, export_votes
 from repro.common import atomic, dump, read, require, sha
 
 METRICS = {
@@ -91,12 +92,15 @@ def collect(args, plan, p, task, info):
         )
         if task == "classification":
             traces[-1]["fit"] = classification_fit(folder, receipt, train, test)
-    return dict(
+    result = dict(
         n=len(ids),
         seeds=traces,
         final=aggregate(traces, fields, "final"),
         best=aggregate(traces, fields, "best"),
     )
+    if task == "localization":
+        result["examples"] = export_holdout(args.run, p, args.seeds, ids, test)
+    return result
 
 
 def aggregate(traces, fields, key):
@@ -270,3 +274,4 @@ def report(args):
     write_reports(args.run / "report", summary)
     build(args, summary)
     write_details(args, plan, scores, summary)
+    export_votes(args.run, summary)
