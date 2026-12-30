@@ -250,6 +250,47 @@ def export_test(root, mvtec, kit, assays):
     return views
 
 
+def confusion_rows(samples, rows):
+    """Count labels for each trained model separately. Exclude normal detector-only cases."""
+    output = []
+    for p in PRODUCTS:
+        photos = [
+            s
+            for s in samples
+            if s["id"].startswith(p + "/test/") and Path(s["id"]).parent.name != "good"
+        ]
+        names = [Path(s["id"]).parent.name for s in photos]
+        labels = sorted(set(names))
+        require(photos and len(set(s["id"] for s in photos)) == len(photos), p)
+        for a in ARMS:
+            for j, seed in enumerate(SEEDS):
+                correct = [r for r in rows if (r["product"], r["arm"], r["seed"]) == (p, a, seed)]
+                counts = Counter(
+                    (truth, s[a]["votes"][j]) for truth, s in zip(names, photos, strict=True)
+                )
+                require(set(y for x, y in counts) <= set(labels), p)
+                hits = sum(counts[x, x] for x in labels)
+                require(
+                    len(correct) == 1
+                    and (correct[0]["total"], correct[0]["correct"]) == (len(photos), hits),
+                    "Confusion matrix differs from the selected checkpoint",
+                )
+                for x in labels:
+                    for y in labels:
+                        output.append(
+                            dict(
+                                product=p,
+                                arm=a,
+                                seed=seed,
+                                truth=x,
+                                predicted=y,
+                                count=counts[x, y],
+                                total=names.count(x),
+                            )
+                        )
+    return output
+
+
 def summarize(root, mvtec):
     masks = checked(root / "checks/mask-analysis.json")
     providers = checked(root / "checks/candidate-sources.json")
@@ -351,6 +392,8 @@ def summarize(root, mvtec):
         for j, k in enumerate(SEEDS)
     ]
     table(dest / "holdout.csv", vote_rows)
+    confusion = confusion_rows(samples, rows)
+    table(dest / "confusion.csv", confusion)
     proof = dict(
         upstream=COMMIT,
         source=ident(providers),
@@ -361,6 +404,7 @@ def summarize(root, mvtec):
         pairs=len(edit_rows) // 2,
     )
     return dict(
+        confusion=confusion,
         proof=proof,
         summary=summary,
         images=images,

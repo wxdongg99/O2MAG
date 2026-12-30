@@ -7,6 +7,8 @@
 | Bottle | broken_large、broken_small、contamination | 20 | 43 | 20 | 1,500 |
 | Grid | bent、broken、glue、metal_contamination、thread | 17 | 40 | 21 | 2,500 |
 
+[查看本轮实测结果和逐种子表格](../results/paired_500/README.md)。本机离线页面位于本轮输出目录的 `review/results.html` 和 `review/index.html`。
+
 ## 对原版的约束
 
 - [论文附录 C.1](https://arxiv.org/html/2603.18093v2#A3.SS1.p1) 描述了 1,200 个候选去空后保留 1,000 个目标。[作者批处理](https://github.com/echrao/O2MAG/blob/ff4d67827d6a0baf019de0d549b63f5ebf20aa61/edit_anomaly_moregpu_fewshot.py) 接收外部掩膜。此处的 500 是本轮基线预算。不能把这两类的指标当作论文全量复现。
@@ -111,6 +113,7 @@ tools/reproduce paired report --run "$RUN" --mvtec "$MVTEC"
 | `per-seed.csv` | 12 行产品、来源和种子组合，含两项任务的选轮、峰值和末轮 |
 | `per-label-per-seed.csv` | 逐缺陷分类召回率和分组定位指标，定位分组中加入该产品全部正常测试图 |
 | `generated.csv` | 8,000 张图的相对路径、图对编号、编辑种子和局部改动 |
+| `confusion.csv` | 每个种子的缺陷类别混淆矩阵，行是真实类别，列是预测类别 |
 | `holdout.csv` | 124 张真实测试图的下游预测，正常图不参加缺陷分类 |
 | `summary.json` | 通过回放核验的汇总和输入来源校验信息 |
 

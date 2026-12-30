@@ -40,6 +40,11 @@ main .measurement{margin-top:10px;display:grid;gap:8px;padding:12px 0}
 #evalPick{max-width:100%}
 label{display:inline-flex;align-items:center;gap:6px}
 #readout{font-size:14px}.key{color:var(--muted);font-size:13px}
+#matrices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+#matrices th,#matrices td{text-align:center;padding:8px}#matrices th:first-child{text-align:left}
+#matrices td button{display:block;border:none;border-radius:0;background:none;color:inherit;width:100%;padding:2px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+#matrices td:has(button):hover{outline:2px solid #213d49;outline-offset:-2px}
+@media(max-width:1100px){#matrices{grid-template-columns:minmax(0,1fr)}}
 summary{cursor:pointer}details{margin-top:14px}footer{padding-top:16px;display:flex;flex-wrap:wrap;gap:18px;font-size:14px}
 @media(max-width:900px){main{padding:12px 20px 48px}#classList{grid-template-columns:minmax(0,1fr)}h1{font-size:22px}
 .plates{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -49,13 +54,13 @@ summary{cursor:pointer}details{margin-top:14px}footer{padding-top:16px;display:f
 <header>
 <div><h1>O2MAG · 目标掩膜来源对照</h1>
 <p class="sub" id="scope"></p></div>
-<nav><a href="index.html">检查配对生成图</a><a href="#labels">各类召回</a><a href="#image">图像质量</a><a href="#holdout">真实图预测</a></nav>
+<nav><a href="index.html">检查配对生成图</a><a href="#labels">各类召回</a><a href="#confusion">混淆矩阵</a><a href="#image">图像质量</a><a href="#holdout">真实图预测</a></nav>
 </header>
 <section>
 <div class="bar"><h2>下游分类和定位</h2><div class="tabs" id="tabs" role="group" aria-label="汇总范围"></div></div>
 <p id="lead"></p>
 <div id="metrics" class="scroll"></div>
-<p class="sub">单位为百分比。逐种子先算两组差值，再报告均值和样本标准差。两产品平均为每个种子内 Bottle 与 Grid 等权平均。种子只改变下游训练。</p>
+<p class="sub">单位为百分比。逐种子先算两组差值，再报告均值和样本标准差。两产品平均为每个种子内 Bottle 与 Grid 等权平均。这里的三种子只改变下游训练。</p>
 <p class="sub">分类取 30 轮中 Top-1 最高的权重。定位取 200 轮中 AUROC-I、AUROC-P、AP-P 和 PRO 之和最高的权重。测试集参与选轮，成绩可能偏高。</p>
 <details><summary>检查末轮、后十轮与每个种子的选轮情况</summary>
 <div class="scroll" id="late"></div><div class="scroll" id="seeds"></div></details>
@@ -67,6 +72,12 @@ summary{cursor:pointer}details{margin-top:14px}footer{padding-top:16px;display:f
 <details><summary>查看每类的定位 AP-P 和分类召回率</summary><div class="scroll" id="labelsTable"></div>
 <p class="sub">分组 AP-P 将该缺陷的真实留出图和该产品全部正常测试图一起计分。各类分数的平均值与合并全部像素计算的整体 AP-P 不同。</p></details>
 </section>
+<section id="confusion">
+<div class="bar"><h2>哪些缺陷容易混淆</h2>
+<div class="buttons"><label>产品<select id="matrixProduct"><option value="grid">Grid</option><option value="bottle">Bottle</option></select></label>
+<label>分类器<select id="matrixSeed"><option value="avg">合并三个种子的票数</option></select></label></div></div>
+<p class="sub">行是真实类别，列是预测类别。绿色为正确，橙色为误判。合并时每张真实图贡献三票。点击非零数字，查看该格中的一张真实图。</p>
+<div id="matrices"></div></section>
 <section id="image">
 <h2>图像质量与改动幅度</h2>
 <p class="sub">两组 RGB 都由 O2MAG 编辑。未编辑底图提供参照。KID 使用作者的 Inception 和 50 次抽样，显示值已乘 1,000，越小越接近真实分布。无偏估计允许出现负数。</p>
@@ -94,7 +105,7 @@ summary{cursor:pointer}details{margin-top:14px}footer{padding-top:16px;display:f
 <p class="sub">热图是完整的前景概率图，始终使用同一 0–1 色阶，黑紫接近 0，亮黄接近 1。均值热图仅供观察，报告分数先逐种子计算。正常图不计算缺陷类别。</p>
 </section>
 <footer>
-<a href="per-seed.csv">逐种子指标</a><a href="per-label-per-seed.csv">分缺陷指标</a><a href="holdout.csv">逐图预测</a>
+<a href="confusion.csv">逐种子混淆矩阵</a><a href="per-seed.csv">逐种子指标</a><a href="per-label-per-seed.csv">分缺陷指标</a><a href="holdout.csv">逐图预测</a>
 <a href="generated.csv">生成图索引</a><a href="masks.csv">掩膜检查</a><a href="summary.json">完整汇总</a>
 </footer>
 </main>
@@ -118,6 +129,7 @@ function show(p){
  const s=data.summary[p];
  $("tabs").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.value===p));
  $("lead").textContent=`${display[p]}　Qwen 相对 AnomalyDiffusion 的分类 Top-1 ${sign(s.top1.delta.mean)} 个百分点，定位 AP-P ${sign(s.ap_p.delta.mean)} 个百分点。`;
+ if(p==="mean")$("lead").textContent+=" 分产品看，Bottle 的 AP-P "+sign(data.summary.bottle.ap_p.delta.mean)+"，Grid 的 AP-P "+sign(data.summary.grid.ap_p.delta.mean)+"。";
  $("metrics").innerHTML=scoreTable(p,["top1","macro_recall","auroc_i","auroc_p","ap_p","f1_p","pro_p"],["Top-1","宏召回","AUROC-I","AUROC-P","AP-P","F1-P","PRO"]);
  $("late").innerHTML=scoreTable(p,["top1","final_top1","late_top1","ap_p","final_ap_p","pro_p","final_pro_p"],["Top-1 最高","第 30 轮","21–30 轮均值","AP-P 选中","AP-P 末轮","PRO 选中","PRO 末轮"]);
  const lines=data.by_seed.filter(r=>p==="mean"||p===r.product).map(r=>[display[r.product],label(r.arm),r.seed,r.cls_epoch,r.correct+"/"+r.total,fmt(r.top1),fmt(r.final_top1),r.loc_epoch,fmt(r.ap_p),fmt(r.pro_p)]);
@@ -153,6 +165,34 @@ function quality(){
  $("qualityClass").innerHTML=tab(["产品 / 缺陷","KID 全体","KID 留出","IC-LPIPS","内部改动","外部改动"],more);
  $("shapes").innerHTML=tab(["产品 / 缺陷","真实面积 %","生成面积 %","面积距离","形状 IoU","不同投影数","仅 1–2 格","网格覆盖 %","同参考对数"],shapes);
 }
+function matrices(){
+ const p=$("matrixProduct").value,t=$("matrixSeed").value;
+ const rows=data.confusion.filter(x=>x.product===p && (t==="avg" || x.seed===Number(t)));
+ const labels=Array.from(new Set(rows.map(x=>x.truth))).sort();
+ $("matrices").innerHTML=arms.map(a=>{
+  const body=labels.map(x=>{
+   const items=rows.filter(r=>r.arm===a && r.truth===x),total=items.reduce((s,r)=>s+r.count,0);
+   const cells=labels.map(y=>{
+    const n=items.filter(r=>r.predicted===y).reduce((s,r)=>s+r.count,0);
+    const color=x===y?"20,150,121":"221,109,29";
+    const style="background:rgba("+color+","+(n/total*.5)+")";
+    if(!n)return "<td>0</td>";
+    return `<td style="${style}"><button data-arm="${a}" data-truth="${x}" data-pred="${y}" aria-label="真实${names[x]}，预测${names[y]}，${n} 票">${n}</button></td>`;
+   });
+   return `<tr><th scope="row">${names[x]} (${total})</th>${cells.join("")}</tr>`;
+  });
+  return `<div class="scroll"><h3 class="${a}">${display[a]}</h3><table><thead><tr><th>实际 / 预测</th>${labels.map(z=>"<th>"+names[z]+"</th>").join("")}</tr></thead><tbody>${body.join("")}</tbody></table></div>`;
+ }).join("");
+ $("matrices").querySelectorAll("button").forEach(b=>b.onclick=()=>{
+  const {arm,truth,pred}=b.dataset;
+  const j=data.samples.findIndex(s=>s.id.startsWith(p+"/test/"+truth+"/") && s[arm].votes.some((v,k)=>v===pred&&(t==="avg"||String(data.seeds[k])===t)));
+  if(j<0)return;
+  $("evalPick").selectedIndex=j;
+  $("which").value=t;
+  holdout();
+  $("holdout").scrollIntoView({block:"start"});
+ });
+}
 function holdout(){
  let i=$("evalPick").selectedIndex, s=data.samples[i], t=$("which").value, d=s.id.split("/")[2], idx=data.seeds.indexOf(+t);
  $("back").disabled=i===0;$("forward").disabled=i===data.samples.length-1;
@@ -173,6 +213,8 @@ for (const s of data.samples){
 for (const x of data.seeds)$("which").add(new Option("种子 "+x,x));
 $("evalPick").onchange=holdout;$("which").onchange=holdout;
 $("back").onclick=()=>{--$("evalPick").selectedIndex;holdout()};$("forward").onclick=()=>{++$("evalPick").selectedIndex;holdout()};
-show("mean");classes();quality();holdout();
+for (const seed of data.seeds)$("matrixSeed").add(new Option("种子 "+seed,seed));
+$("matrixProduct").onchange=matrices;$("matrixSeed").onchange=matrices;
+show("mean");classes();matrices();quality();holdout();
 </script>
 </html>

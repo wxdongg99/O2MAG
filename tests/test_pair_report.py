@@ -31,6 +31,29 @@ class PairedScores(unittest.TestCase):
         with self.assertRaises(ValueError):
             pair_report.aggregate(rows + [rows[0]], "top1")
 
+    def test_confusion_matrix_separates_seeds_and_ignores_good_samples(self):
+        votes = [
+            dict(
+                id=f"{p}/test/{d}/001.png", ad=dict(votes=[d, d, "one"]), qwen=dict(votes=["two", d, d])
+            )
+            for p in ("bottle", "grid")
+            for d in ("one", "two")
+        ]
+        votes.append(dict(id="grid/test/good/000.png"))
+        rows = [
+            dict(product=p, arm=a, seed=seed, total=2, correct=hits)
+            for p in ("bottle", "grid")
+            for a, c in (("ad", [2, 2, 1]), ("qwen", [1, 2, 2]))
+            for seed, hits in zip(pair_eval.SEEDS, c)
+        ]
+        cells = pair_report.confusion_rows(votes, rows)
+        self.assertEqual(len(cells), 48)
+        self.assertEqual(sum(item["count"] for item in cells), 24)
+        self.assertEqual(sum(item["count"] for item in cells if item["truth"] != item["predicted"]), 4)
+        rows[0]["total"] = 3
+        with self.assertRaises(ValueError):
+            pair_report.confusion_rows(votes, rows)
+
     def test_seed_set_not_just_seed_count(self):
         with self.assertRaises(ValueError):
             pair_report.comparison({0: 1, 1: 2, 7: 3}, {0: 1, 1: 2, 42: 3})

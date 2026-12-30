@@ -2,7 +2,7 @@
 
 **[原作者版本运行与核验](docs/AUTHOR_PROTOCOL_zh.md)** · [环境安装](docs/REPRODUCE_zh.md#在新机器上部署) · [独立工程对照](docs/PILOT_20261230.md)
 
-[**Bottle / Grid 每种缺陷 500 张配对基线**](docs/PAIRED_500_zh.md) · `tools/reproduce paired --help`
+[**Bottle / Grid 每种缺陷 500 张配对基线**](docs/PAIRED_500_zh.md) · [三种子分类与定位结果](results/paired_500/README.md) · `tools/reproduce paired --help`
 
 For an upstream reproduction, use `tools/reproduce author --help`. This path exports the pinned upstream
 commit `ff4d678` and invokes its own scripts. The guide lists input conventions, per-entry differences,
