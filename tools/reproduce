@@ -15,4 +15,18 @@ fi
 export PYTHONPATH="$root" PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false MPLBACKEND=Agg
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}" OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
+if [[ "${1:-}" == paired ]]; then
+    shift
+    case "${1:-}" in
+        sources|inputs|bank|audit|render|replay|masks|gallery|quality|eval)
+            module="repro.pair_$1"
+            shift
+            exec "$python_bin" -B -m "$module" "$@" ;;
+        ""|-h|--help)
+            printf '%s\n' 'O2MAG paired Bottle / Grid study. See docs/PAIRED_500_zh.md.' \
+                'tools/reproduce paired {sources,inputs,bank,audit,render,replay,masks,gallery,quality,eval} --help'
+            exit 0 ;;
+        *) echo "Unknown paired experiment command: $1" >&2; exit 2 ;;
+    esac
+fi
 exec "$python_bin" -B -m repro "$@"

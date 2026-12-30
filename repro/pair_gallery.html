@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>O2MAG · 配对生图检查</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--fg:#172d36;--muted:#49646d;--ad:#1556a0;--qwen:#006e5c;--line:#cedadd;--panel:#fff}
+body{margin:0;background:#f5f7f7;color:var(--fg);font:15px/1.55 system-ui,"Noto Sans CJK SC",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1470px;margin:auto;padding:22px 30px 48px}
+header,.flex,.tools,.switches,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid var(--line);margin-bottom:17px;padding-bottom:14px}
+h1,h2,h3,p,figure{margin:0}h1{font-size:24px;letter-spacing:.01em}h2{font-size:16px;overflow-wrap:anywhere}
+a{color:var(--ad)}small,.sub,figcaption,summary{font-size:13px;color:var(--muted)}
+.pill{font-size:13px;font-weight:550;padding:3px 12px;background:#e0ecea;color:#145e54;border-radius:3px}
+button,select,input{font:inherit;color:inherit;accent-color:var(--qwen)}
+button,select,input[type=number]{background:var(--panel);border:1px solid #a2b6bb;border-radius:5px;padding:6px 10px;min-height:37px}
+button,select,summary,input[type=range]{cursor:pointer}button:disabled{opacity:.4;cursor:default}button:hover:enabled{background:#e5eef2}
+.tools{justify-content:space-between}#id{width:84px}#idx{flex:1;min-width:130px}
+#nav{display:flex;gap:8px;align-items:center;flex:1;min-width:325px}
+.switches{justify-content:space-between;margin:14px 0 16px}
+label{display:inline-flex;align-items:center;gap:6px}
+input[type=checkbox]{width:16px;height:16px;margin:0}#state{line-height:1.55}
+.row{display:grid;grid-template-columns:minmax(165px,.76fr) repeat(3,minmax(0,1fr)) repeat(2,minmax(0,1.22fr));gap:12px;border-top:1px solid var(--line);padding:15px 0;align-items:center}
+.row.ad h2{color:var(--ad)}.row.qwen h2{color:var(--qwen)}
+.stat{font-size:13px;display:grid;gap:5px;color:var(--muted)}.stat b{font-size:14px;color:var(--fg);font-weight:540}
+.box{position:relative;width:100%;aspect-ratio:1;overflow:hidden;background:#e8edef;display:block;border:1px solid var(--line);border-radius:3px}
+.box img{position:absolute;max-width:none;top:0;left:0;width:100%;height:auto}
+
+.box .tint{position:absolute;inset:0;background:#ff622a;opacity:.47;display:none;mask-mode:luminance;mask-size:100% 100%;mask-repeat:no-repeat}
+.showmask .box .tint{display:block}figcaption{padding:4px 0 0}
+.hint{padding:14px 0;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
+details>p{max-width:1110px;margin:8px 0}
+@media(max-width:1110px){main{padding:18px}.row{grid-template-columns:repeat(5,minmax(0,1fr));gap:9px}.stat{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:10px}#nav{min-width:min(100%,325px)}.stat small{margin-right:8px}}
+@media(max-width:690px){main{padding:12px}.row{grid-template-columns:repeat(2,minmax(0,1fr))}.row figure:last-child{grid-column:1/-1;max-width:390px}.box{max-width:500px}.tools{gap:8px}.tools>label{width:100%;justify-content:space-between}#nav{flex-basis:100%}#idx{min-width:45px}h1{font-size:21px}button,select{padding:6px}.stat h2{width:100%}#id{width:72px}.tools select{max-width:75%}}
+</style>
+<main>
+<header>
+<div><h1>O2MAG · 配对生图检查</h1><p class="sub">MVTec AD　/　同一正常底图、编辑种子和参考池　/　仅更换目标掩膜来源</p></div>
+<nav><span class="pill" id="progress"></span><!-- report link --></nav>
+</header>
+<section class="tools" aria-label="选择要对照的样本">
+<label>缺陷<select id="group"></select></label>
+<div id="nav"><button id="prev" aria-label="上一对">上一对</button><input type="range" id="idx" aria-label="当前列表中的位置" min="0" value="0"><button id="next" aria-label="下一对">下一对</button></div>
+<label>编号<input id="id" type="number" min="0" max="499" step="1" value="0"></label>
+<label>顺序<select id="order"><option value="id">原始编号</option><option value="ad">AD 内部改动从小到大</option><option value="qwen">Qwen 内部改动从小到大</option><option value="tiny">潜空间掩膜从小到大</option><option value="same">相同参考优先</option></select></label>
+</section>
+<div class="switches"><div id="state" aria-live="polite"></div>
+<div class="flex"><label><input type="checkbox" id="outline">叠加掩膜</label><label><input type="checkbox" id="local">放大参考和底图</label></div></div>
+<section id="grid" aria-label="AnomalyDiffusion 和共享 EMA 50N 的配对生图"></section>
+<section class="hint">
+<p>点击图像打开原始文件。最后一列显示最大连通区域附近的局部，完整图保留全部细小分支。掩膜叠加只用于检查。</p>
+<details><summary>查看口径与限制</summary>
+<p>两行都由原版 O2MAG 三分支编辑器生成。Qwen 仅提供目标掩膜。作者的面积过滤与 SSIM 匹配可随目标而改变参考图。相同编号在两行使用相同底图，且限定在同一真实训练参考池内。</p>
+<p>内部与外部改动均为生成图与最后一次局部融合所用正常潜变量单独解码后的 RGB 平均绝对差，范围 0–255。数值小可能表示改动微弱，不能直接判定缺陷有无。展示底图采用模型输入的双线性缩放，按字节取整，仅用于观察。</p>
+<p>潜空间数字是最近邻映射到 64×64 后剩余的前景格数。原掩膜保持不变。交叉注意力强化的词元按原版完整类名查找，带下划线的复合类名没有命中。</p>
+</details></section>
+</main>
+<script src="pairs.js"></script>
+<script>
+const $=id=>document.getElementById(id), db=window.pairs;
+const cn={broken_large:"大破损",broken_small:"小破损",contamination:"污染",bent:"弯曲",broken:"断裂",glue:"胶渍",metal_contamination:"金属污染",thread:"异物丝线"};
+const pretty={ad:"AnomalyDiffusion",qwen:"Qwen EMA 50N"};
+const pad=(v,n=3)=>String(v).padStart(n,'0');
+let rows=[], pos=0;
+for(const [k,items] of Object.entries(db)){
+  const [p,d]=k.split('/'), o=new Option((p==="bottle"?"Bottle":"Grid")+" · "+cn[d]+"  ("+items.length+")",k);
+  o.disabled=!items.length; $("group").add(o);
+}
+const n=Object.values(db).reduce((n,items)=>n+items.length,0);
+$("progress").textContent=(n===4000?"已齐全　":"当前可查看　")+n.toLocaleString()+" / 4,000 对";
+function tile(src,caption,box,mask) {
+  const [x,y,w]=box||[0,0,1], style="left:"+(-100*x/w)+"%;top:"+(-100*y/w)+"%;width:"+(100/w)+"%";
+  const position = w>=1 ? "0 0" : (x/(1-w)*100)+"% "+(y/(1-w)*100)+"%";
+  const tint=mask?`<span class="tint" style="mask-image:url('${mask}');mask-size:${100/w}%;mask-position:${position}"></span>`:"";
+  return `<figure><a class="box" href="${src}" rel="noopener" target="_blank"><img src="${src}" alt="${caption}" style="${style}">${tint}</a><figcaption>${caption}</figcaption></figure>`;
+}
+function render(j) {
+  if(!rows.length)return;
+  pos=Math.max(0,Math.min(rows.length-1,j));
+  const k=$("group").value, row=rows[pos], i=row.i, [p,d]=k.split("/");
+  $("id").value=i; $("idx").max=rows.length-1;$("idx").value=pos;
+  $("prev").disabled=pos===0;$("next").disabled=pos===rows.length-1;
+  $("state").textContent="#"+pad(i)+"　"+d+"　·　种子 "+row.seed+"　·　"+(row.ad.ref===row.qwen.ref?"两组使用同一参考图":"两组匹配到不同参考图");
+  const frame="../normal512/"+p+"/"+pad(i)+".png", local=$("local").checked;
+  $("grid").innerHTML=["ad","qwen"].map(a=>{
+    const t=row[a], mask="../binary/"+a+"/"+k+"/"+pad(i)+".png", ref="references/"+k+"/"+t.ref, image="../generated/"+k+"/"+pad(i,4)+"/"+a+".png";
+    const how=a==="qwen"?"模型种子 "+t.model:(t.source.endsWith("refill")?"同源补采":"原始掩膜库");
+    const words=t.dae.length?t.dae.join(", "):"未命中";
+    return `<article class="row ${a}"><div class="stat"><h2>${pretty[a]}</h2><small>${how}</small><span>面积 <b>${(100*t.area/65536).toFixed(2)}%</b></span><span>潜空间 <b>${t.latent} 格</b></span><span>内部 <b>${t.inside.toFixed(2)}</b> · 外部 <b>${t.outside.toFixed(2)}</b></span><span>强化词元 ${words}</span></div>`
+      +tile(frame,"正常底图 · "+pad(i),local?t.box:null,mask)
+      +tile(ref+".png","参考图 "+t.ref+" · SSIM "+t.match.toFixed(3),local?t.refBox:null,ref+"_mask.png")
+      +tile(mask,"目标掩膜 · "+t.area.toLocaleString()+" 像素")
+      +tile(image,"O2MAG · 512 × 512",null,mask)
+      +tile(image,"编辑局部 · "+(1/t.box[2]).toFixed(1)+"×",t.box,mask)+"</article>";
+  }).join("");
+  history.replaceState(null,"","#"+k+"/"+i);
+}
+function reset(id){
+ const list=db[$("group").value].slice(), key=$("order").value;
+ const value=x=>key==="id"?x.i:key==="same"?Number(x.ad.ref!==x.qwen.ref):key==="tiny"?Math.min(x.ad.latent,x.qwen.latent):x[key].inside;
+ rows=list.sort((a,b)=>value(a)-value(b)||a.i-b.i);render(Math.max(0,rows.findIndex(x=>x.i===id)));
+}
+$("idx").oninput=e=>render(+e.target.value);$("prev").onclick=()=>render(pos-1);$("next").onclick=()=>render(pos+1);
+$("id").onchange=e=>{const j=rows.findIndex(x=>x.i===+e.target.value);if(j<0){e.target.value=rows[pos].i;$("state").textContent="该编号尚无完整配对，保留当前样本。"}else render(j)};
+$("order").onchange=()=>reset();$("group").onchange=()=>reset(rows[pos]?.i);
+$("outline").onchange=e=>$("grid").classList.toggle("showmask",e.target.checked);
+$("local").onchange=()=>render(pos);
+document.addEventListener("keydown",e=>{if(e.target.matches("input,select"))return;if(e.key==="ArrowRight")render(pos+1);if(e.key==="ArrowLeft")render(pos-1)});
+const [p,d,id]=location.hash.slice(1).split("/");
+$("group").value=db[p+"/"+d]?.length?p+"/"+d:Object.keys(db).find(k=>db[k].length);
+reset(+id);
+</script>
+</html>
