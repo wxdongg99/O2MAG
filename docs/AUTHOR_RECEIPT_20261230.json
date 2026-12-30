@@ -1,0 +1,55 @@
+{
+  "source": "ff4d67827d6a0baf019de0d549b63f5ebf20aa61",
+  "inputs": "f4bb6a4ea51f9a0c55f206c2f2a9d1cf527921f4fa2f2cc13e56154bfcb56438",
+  "native": "2bfcd2041ac34d506a34aa182c5dff266d0af26f53eb7813780f2f783bfa88fc",
+  "images": 96,
+  "vectors": 26,
+  "misses": 25,
+  "hits": 71,
+  "native_replays": 21,
+  "blank_in_latent": 4,
+  "intersections": 9,
+  "test_pairs": 124,
+  "products": {
+    "bottle": {
+      "original_kid": 55.94535744268998,
+      "correct": 27,
+      "n": 43,
+      "class_epoch": 9,
+      "detector_epoch": 148,
+      "detector": {
+        "AUROC-I": 99.9,
+        "AP-I": 99.9,
+        "f1_max-I": 98.9,
+        "AUROC-P": 99.2,
+        "AP-P": 90.4,
+        "f1_max-P": 83.4,
+        "PRO-P": 93.6
+      },
+      "verified_examples": 63,
+      "max_rescore_delta": 0.0,
+      "detector_sha256": "93206976e0b48cfe1951a487f9b81fddf8f76a717855948899ce27446ed2256f",
+      "classifier_sha256": "2304f50bd991201580e698f883955d68813393d390fbe198b13a5739b1d5d071"
+    },
+    "grid": {
+      "original_kid": 28.012944438933733,
+      "correct": 19,
+      "n": 40,
+      "class_epoch": 21,
+      "detector_epoch": 140,
+      "detector": {
+        "AUROC-I": 99.9,
+        "AP-I": 99.9,
+        "f1_max-I": 98.8,
+        "AUROC-P": 98.0,
+        "AP-P": 60.0,
+        "f1_max-P": 58.8,
+        "PRO-P": 95.7
+      },
+      "verified_examples": 61,
+      "max_rescore_delta": 0.0,
+      "detector_sha256": "43e4ce01ad2d307ed32dfbde4a61e41f08c28dd933906f3ba0e2f3d8e33d9fa5",
+      "classifier_sha256": "0f30699877a78e214d395ee62cad3f093ae4b6f6cf8301d905683c448c2a5bd2"
+    }
+  }
+}
