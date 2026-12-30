@@ -95,12 +95,12 @@ class McaControlReplace(AttentionBase):
             mask_r = mask_r.view(1, -1).squeeze(0) 
 
             sim_fg = torch.einsum("h i d, h j d -> h i j", q, k_f) * kwargs.get("scale")
-            sim_fg = sim_fg + mask_r.masked_fill(mask_r == 0, torch.finfo(sim.dtype).min)
+            sim_fg = sim_fg + mask_r.masked_fill(mask_r == 0, torch.finfo(q.dtype).min)
 
             # ---- self-attention enhancement
             sim_fg = sim_fg + mask_r.view(1,1,-1) * math.log(self.self_attn_reweight)
             sim_bg = torch.einsum("h i d, h j d -> h i j", q, k_t) * kwargs.get("scale")
-            sim_bg = sim_bg + mask_t.masked_fill(mask_t == 1, torch.finfo(sim.dtype).min)
+            sim_bg = sim_bg + mask_t.masked_fill(mask_t == 1, torch.finfo(q.dtype).min)
 
             attn_fg = sim_fg.softmax(-1)
             tau_fg = 0.7
@@ -205,13 +205,12 @@ class McaControlReplace(AttentionBase):
             qu, qc = q.chunk(2)
             ku, kc = k.chunk(2)
             vu, vc = v.chunk(2)
-            attnu, attnc = attn.chunk(2)
 
-            out_u_source = self.attn_batch(qu[:num_heads], ku[:num_heads], vu[:num_heads], sim[:num_heads], attnu, is_cross, place_in_unet, num_heads, **kwargs)
-            out_u_condition = self.attn_batch(qu[num_heads:2*num_heads], ku[num_heads:2*num_heads], vu[num_heads:2*num_heads], sim[num_heads:2*num_heads], attnu, is_cross, place_in_unet, num_heads, **kwargs)
+            out_u_source = self.attn_batch(qu[:num_heads], ku[:num_heads], vu[:num_heads], None, None, is_cross, place_in_unet, num_heads, **kwargs)
+            out_u_condition = self.attn_batch(qu[num_heads:2*num_heads], ku[num_heads:2*num_heads], vu[num_heads:2*num_heads], None, None, is_cross, place_in_unet, num_heads, **kwargs)
             # source-normal; condition-anomaly
-            out_c_source = self.attn_batch(qc[:num_heads], kc[:num_heads], vc[:num_heads], sim[:num_heads], attnc, is_cross, place_in_unet, num_heads, **kwargs)
-            out_c_condition = self.attn_batch(qc[num_heads:2*num_heads], kc[num_heads:2*num_heads], vc[num_heads:2*num_heads], sim[num_heads:2*num_heads], attnc, is_cross, place_in_unet, num_heads, **kwargs)
+            out_c_source = self.attn_batch(qc[:num_heads], kc[:num_heads], vc[:num_heads], None, None, is_cross, place_in_unet, num_heads, **kwargs)
+            out_c_condition = self.attn_batch(qc[num_heads:2*num_heads], kc[num_heads:2*num_heads], vc[num_heads:2*num_heads], None, None, is_cross, place_in_unet, num_heads, **kwargs)
 
             out_u_target = self.attn_batch2(qu[:num_heads], ku[:num_heads], qu[num_heads:2*num_heads], ku[num_heads:2*num_heads], vu[:num_heads], vu[num_heads:2*num_heads], num_heads, **kwargs)
             out_c_target = self.attn_batch2(qc[:num_heads], kc[:num_heads], qc[num_heads:2*num_heads], kc[num_heads:2*num_heads], vc[:num_heads], vc[num_heads:2*num_heads], num_heads, **kwargs)
@@ -241,15 +240,14 @@ class McaControlReplace(AttentionBase):
             qu, qc = q.chunk(2)
             ku, kc = k.chunk(2)
             vu, vc = v.chunk(2)
-            attnu, attnc = attn.chunk(2)
 
-            out_u_source = self.attn_batch(qu[:num_heads], ku[:num_heads], vu[:num_heads], sim[:num_heads], attnu, is_cross, place_in_unet, num_heads, **kwargs)
-            out_u_condition = self.attn_batch(qu[num_heads:2*num_heads], ku[num_heads:2*num_heads], vu[num_heads:2*num_heads], sim[num_heads:2*num_heads], attnu, is_cross, place_in_unet, num_heads, **kwargs)
-            out_u_target = self.attn_batch(qu[-num_heads:], ku[num_heads:2*num_heads], vu[num_heads:2*num_heads], sim[num_heads:2*num_heads], attnu, is_cross, place_in_unet, num_heads, is_mask_attn=True, k_bg=ku[:num_heads], v_bg=vu[:num_heads], is_mask_attn_reweight=True, **kwargs)
+            out_u_source = self.attn_batch(qu[:num_heads], ku[:num_heads], vu[:num_heads], None, None, is_cross, place_in_unet, num_heads, **kwargs)
+            out_u_condition = self.attn_batch(qu[num_heads:2*num_heads], ku[num_heads:2*num_heads], vu[num_heads:2*num_heads], None, None, is_cross, place_in_unet, num_heads, **kwargs)
+            out_u_target = self.attn_batch(qu[-num_heads:], ku[num_heads:2*num_heads], vu[num_heads:2*num_heads], None, None, is_cross, place_in_unet, num_heads, is_mask_attn=True, k_bg=ku[:num_heads], v_bg=vu[:num_heads], is_mask_attn_reweight=True, **kwargs)
 
-            out_c_source = self.attn_batch(qc[:num_heads], kc[:num_heads], vc[:num_heads], sim[:num_heads], attnc, is_cross, place_in_unet, num_heads, **kwargs)
-            out_c_condition = self.attn_batch(qc[num_heads:2*num_heads], kc[num_heads:2*num_heads], vc[num_heads:2*num_heads], sim[num_heads:2*num_heads], attnc, is_cross, place_in_unet, num_heads, **kwargs)
-            out_c_target = self.attn_batch(qc[-num_heads:], kc[num_heads:2*num_heads], vc[num_heads:2*num_heads], sim[num_heads:2*num_heads], attnc, is_cross, place_in_unet, num_heads, is_mask_attn=True, k_bg=kc[:num_heads], v_bg=vc[:num_heads], is_mask_attn_reweight=True, **kwargs)
+            out_c_source = self.attn_batch(qc[:num_heads], kc[:num_heads], vc[:num_heads], None, None, is_cross, place_in_unet, num_heads, **kwargs)
+            out_c_condition = self.attn_batch(qc[num_heads:2*num_heads], kc[num_heads:2*num_heads], vc[num_heads:2*num_heads], None, None, is_cross, place_in_unet, num_heads, **kwargs)
+            out_c_target = self.attn_batch(qc[-num_heads:], kc[num_heads:2*num_heads], vc[num_heads:2*num_heads], None, None, is_cross, place_in_unet, num_heads, is_mask_attn=True, k_bg=kc[:num_heads], v_bg=vc[:num_heads], is_mask_attn_reweight=True, **kwargs)
 
             if self.mask_s is not None and self.mask_t is not None:
                 out_u_target_fg, out_u_target_bg = out_u_target.chunk(2, 0)
@@ -269,6 +267,15 @@ class McaControlReplace(AttentionBase):
 
             return out
 
+        elif attn is None:
+            # Ordinary self attention is independent across images. Batch only
+            # the heads of one image at a time, with the original scale/softmax.
+            results = []
+            for a, b, c in zip(q.split(num_heads), k.split(num_heads), v.split(num_heads)):
+                logits = torch.bmm(a, b.transpose(1, 2)) * kwargs["scale"]
+                results.append(torch.bmm(logits.softmax(-1), c))
+                del logits
+            return rearrange(torch.cat(results), "(b h) n d -> b n (h d)", h=num_heads)
         else:
             return super().forward(q, k, v, sim, attn, is_cross, place_in_unet, num_heads, **kwargs)
 

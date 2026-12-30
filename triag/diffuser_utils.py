@@ -276,7 +276,7 @@ class McaPipeline_Replace(StableDiffusionPipeline):
             latents_list.append(latents)
             pred_x0_list.append(pred_x0)
 
-            if i in [5,10,15,20,25,30,35,40,45]:
+            if return_intermediates and i in [5,10,15,20,25,30,35,40,45]:
                 cross_image.append(self.latent2image(latents, return_type="pt"))
 
         print("latents shape: ", latents.shape)

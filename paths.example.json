@@ -1,0 +1,6 @@
+{
+  "model": "/path/to/stable-diffusion-v1-5",
+  "mvtec": "/path/to/mvtec_anomaly_detection",
+  "masks": "/path/to/anomalydiffusion/generated_mask",
+  "output": "./outputs"
+}

@@ -9,22 +9,10 @@ import logging
 import argparse
 from scipy.linalg import sqrtm
 
-parser = argparse.ArgumentParser()
-parser.add_argument("--real_path", type=str, default="/data1/Shared/Data/mvtec_anomaly_detection", help="Path to the real image dataset")
-parser.add_argument("--generated_path", type=str, default="./MCA-Ctrl/without_AGO_DAE", help="Path to the generated image dataset")
-
-args = parser.parse_args()
-
-logging.basicConfig(filename=f'{args.generated_path}_kid_score_log.txt',
-                    level=logging.INFO,
-                    format='%(asctime)s - %(message)s')
-
-device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
 class InceptionV3FeatureExtractor(torch.nn.Module):
     def __init__(self):
         super(InceptionV3FeatureExtractor, self).__init__()
-        self.model = inception_v3(pretrained=True, transform_input=False).to(device)
+        self.model = inception_v3(pretrained=True, transform_input=False)
         self.model.eval()
 
     def forward(self, x):
@@ -55,7 +43,9 @@ def get_image_paths_from_folder(folder):
     image_paths = []
     if not os.path.isdir(folder):
         return image_paths
-    for file in os.listdir(folder):
+    if os.path.isdir(os.path.join(folder, "image")):
+        folder = os.path.join(folder, "image")
+    for file in sorted(os.listdir(folder)):
         if any(file.lower().endswith(ext) for ext in exts):
             img_path = os.path.join(folder, file)
             if os.path.isfile(img_path):
@@ -84,7 +74,7 @@ def get_activations(image_paths, model, batch_size=32):
                     print(f"Image loading error {path}: {e}")
 
             if batch_images:
-                batch_images = torch.stack(batch_images).to(device)
+                batch_images = torch.stack(batch_images).to(next(model.parameters()).device)
                 batch_activations = model(batch_images)
                 activations.append(batch_activations.cpu().numpy())
 
@@ -141,6 +131,16 @@ def get_categories_and_classes(folder_path):
     return category_class_dict
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--real_path", type=str, default="/data1/Shared/Data/mvtec_anomaly_detection", help="Path to the real image dataset")
+    parser.add_argument("--generated_path", type=str, default="./MCA-Ctrl/without_AGO_DAE", help="Path to the generated image dataset")
+
+    args = parser.parse_args()
+
+    logging.basicConfig(filename=f'{args.generated_path}_kid_score_log.txt',
+                        level=logging.INFO,
+                        format='%(asctime)s - %(message)s')
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     real_folder_path = args.real_path
     generated_folder_path = args.generated_path
     category_class_dict = get_categories_and_classes(generated_folder_path)

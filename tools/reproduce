@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Run in-place. Avoid importing similarly named packages from another Conda environment.
+set -euo pipefail
+root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+python_bin="${O2MAG_PYTHON:-}"
+if [[ -z "$python_bin" ]]; then
+    if [[ "${CONDA_DEFAULT_ENV:-}" == O2MAG && -x "${CONDA_PREFIX:-}/bin/python" ]]; then
+        python_bin="$CONDA_PREFIX/bin/python"
+    elif [[ -x "$HOME/anaconda3/envs/O2MAG/bin/python" ]]; then
+        python_bin="$HOME/anaconda3/envs/O2MAG/bin/python"
+    else
+        python_bin=python
+    fi
+fi
+export PYTHONPATH="$root" PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false MPLBACKEND=Agg
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}" OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
+exec "$python_bin" -B -m repro "$@"

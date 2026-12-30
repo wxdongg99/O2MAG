@@ -166,7 +166,7 @@ class AttentionStore(AttentionBase):
         return super().forward(q, k, v, sim, attn, is_cross, place_in_unet, num_heads, **kwargs)
     
 
-def regiter_attention_editor_diffusers(model, editor: AttentionBase):
+def regiter_attention_editor_diffusers(model, editor: AttentionBase, *, defer_self=False):
     """
     Register a attention editor to Diffuser Pipeline, refer from [Prompt-to-Prompt]
     """
@@ -194,6 +194,11 @@ def regiter_attention_editor_diffusers(model, editor: AttentionBase):
             k = self.to_k(context)
             v = self.to_v(context)
             q, k, v = map(lambda t: rearrange(t, 'b n (h d) -> (b h) n d', h=h), (q, k, v))
+
+            # Only the opt-in O2MAG path can consume Q/K/V without a complete
+            # attention map. Cross attention, attention storage and masks stay eager.
+            if defer_self and not is_cross and mask is None:
+                return to_out(editor(q, k, v, None, None, False, place_in_unet, h, scale=self.scale))
 
             sim = torch.einsum('b i d, b j d -> b i j', q, k) * self.scale
 

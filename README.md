@@ -1,5 +1,11 @@
 # [One-to-More: High-Fidelity Training-Free Anomaly Generation with Attention Control](https://arxiv.org/abs/2603.18093)
 
+**[中文复现指南](docs/REPRODUCE_zh.md)** · [Local environment and offline CLI](requirements-repro.txt)
+
+After setting the local model path in `paths.local.json`, run `tools/reproduce demo` for a single example.
+For a small, disjoint MVTec-AD pilot with fresh AGO vectors, run `tools/reproduce run`.
+See the guide for input layout, the support split, changed defaults and seeded evaluation.
+
 
 ## Installation
 
