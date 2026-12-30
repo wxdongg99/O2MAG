@@ -131,7 +131,7 @@ def average(quality_rows):
 def write_reports(path, summary):
     products = summary["products"]
     lines = [
-        "# O2MAG 小规模复现",
+        "# O2MAG 工程对照（修正版）",
         "",
         f"共 {summary['images']} 张自生成图片，每类 {summary['count']} 张。"
         f"下游种子为 {', '.join(map(str, summary['seeds']))}。数值为百分数，± 表示种子间样本标准差。"

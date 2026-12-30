@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'">
+<title>O2MAG · 作者路径核验</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5f1;color:#202e31;font:15px/1.65 system-ui,"Noto Sans CJK SC",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1320px;margin:auto;padding:25px 4% 72px}a{color:#0b6358;text-underline-offset:4px}
+header,.bar,nav,figcaption{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+header{padding-bottom:14px;border-bottom:1px solid #c4d2cc}nav{gap:20px}section{margin-top:32px;padding-bottom:26px;border-bottom:1px solid #c4d2cc}
+h1,h2,h3,p{margin:0}h1{letter-spacing:-1px;font-size:27px}h2{font-size:21px}h3{font-size:16px;margin-top:25px}b{color:#09685a}
+p{color:#50615e;margin:6px 0 15px}small{color:#637471;font-size:13px}code{font:14px ui-monospace,monospace;color:#135d55}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.bar{justify-content:flex-start;margin:12px 0 15px}button,select{cursor:pointer;color:inherit;font:inherit;border-radius:7px;padding:7px 13px;background:white;border:1px solid #bdcbc8}
+button:hover{color:#126654}input{accent-color:#02685c}input[type=range]{min-width:100px;flex:1}
+figure{margin:0;overflow:hidden}figure a{display:block;position:relative;aspect-ratio:1;background:#1e2524;border-radius:8px;overflow:hidden}
+img{max-width:100%;display:block}figure img{width:100%;height:100%;object-fit:contain;transform-origin:0 0}
+figcaption{margin-top:6px;font-weight:600}figcaption small{font-weight:400}.mask{display:none;position:absolute;inset:0;mix-blend-mode:screen;opacity:.55}
+.mark .mask{display:block}.note{background:#e2ede7;padding:10px 15px;border-left:3px solid #458777;margin:14px 0}
+#lost{background:#f9e9d7;color:#854800;border-color:#be8039}
+#curves{background:#fff;border-radius:8px;padding:15px}svg{display:block;width:100%;max-height:242px}
+#heat{width:100%;border-radius:6px}#cross [type=range]{width:50%}#layers img{image-rendering:pixelated}
+[hidden]{display:none!important}
+@media(max-width:810px){.grid,.three{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}h1{font-size:23px}main{padding:15px}nav{gap:10px}.bar{gap:6px}select{max-width:100%}}
+</style>
+<main>
+<header><h1>O2MAG <small>作者路径核验 · <code id="commit"></code></small></h1>
+<nav><a href="#batch">批量生成</a><a href="#entries">入口对照</a><a href="#cross">注意力</a></nav></header>
+<section id="batch">
+<div class="bar"><h2>01　原始批处理</h2><b id="count"></b></div>
+<p>这里展示原版脚本的第三分支输出。点击图片可查看原图，样本顺序由输入编号决定。目标掩膜上的白色像素指示待编辑区域。</p>
+<div class="bar"><select id="kind" aria-label="缺陷类别"></select>
+<button id="prev" aria-label="上一张">←</button><input id="ix" type="range" min="0" value="0" aria-label="样本序号">
+<button id="next" aria-label="下一张">→</button><span id="step"></span><label><input type="checkbox" id="zoom"> 局部放大</label> <label><input type="checkbox" id="mix"> 叠加掩膜</label>
+<a id="overlay" target="_blank">作者叠加图</a></div>
+<div id="native" class="grid"></div>
+<div class="bar"><span id="size"></span><span id="check"></span></div>
+<div id="lost" class="note" hidden>该掩膜在 512 像素下非空，但在最终 64×64 局部融合时已消失。此时应与解码对应正常轨迹的结果一致。</div>
+<div id="alternate" hidden><h3 id="probeTitle"></h3><p id="probeText"></p><div id="comparison" class="grid"></div></div>
+<div class="bar"><button id="jump" hidden>查看小掩膜消失的实例</button><button id="fg" hidden>查看前景交集实例</button></div>
+</section>
+<section id="entries" hidden>
+<h2>02　作者的两个榛子示例入口</h2>
+<p>使用相同的参考图、正常图与原始目标掩膜。Web 界面使用相同的三条提示且不读取 AGO。Notebook 加载发布向量，采用不同插值与提示，还会扩张掩膜。不能把差异归因于单个模块。</p>
+<div class="grid" id="modes"></div>
+</section>
+<section id="cross" hidden>
+<h2>03　目标分支的交叉注意力</h2>
+<p>按作者说明切换到 AttentionStore。可视化脚本采用自己的榛子输入和提示顺序。曲线来自 32×32 注意力张量中 crack 词元的平均权重。浅绿色标出第 21–40 次去噪。下方词元热图逐列单独归一化，亮度不宜跨列比较。</p>
+<div id="curves"><div class="bar"><b id="inside"></b><span style="color:#bf5a27" id="outside"></span></div><svg viewBox="0 0 860 200" id="line" role="img" aria-label="掩膜内外注意力权重变化"></svg>
+<div class="bar"><span id="when"></span><input id="time" type="range" min="0" max="9" value="4" aria-label="注意力步数"></div></div>
+<a id="heatlink" target="_blank"><img id="heat" alt="各文本词元的交叉注意力"></a>
+<div class="grid" id="steps"></div>
+<p>注意力按去噪次数 5、10、…、50 保存。作者中间图按零基索引 5、10、…、45 保存，最后附上终图。两者已分别标记真实步数。</p>
+<h3>三分支与 16 层自注意力</h3>
+<p>记录在代码零基步号 30。PCA 颜色仅表示每张图内部的结构。存储的是编辑器收到的自注意力，不等同于融合后的目标特征。</p>
+<div class="bar"><select id="feature" aria-label="查看表示"><option value="self">自注意力 PCA</option><option>Q</option><option>V</option></select>
+<input id="layer" type="range" min="0" max="15" value="11" aria-label="层编号"><b id="where"></b></div>
+<div class="grid three" id="layers"></div>
+</section>
+</main>
+<script>
+const experiment=_NATIVE_REPORT_, {rows,attention}=experiment
+const ui=id=>document.getElementById(id), txt=(id,s)=>ui(id).textContent=s
+const kind=ui("kind"), ix=ui("ix"), list=()=>rows.filter(r=>r.category===kind.value)
+function tiles(id,values){
+  const parent=ui(id)
+  parent.replaceChildren()
+  for(let [title,src,desc,mask] of values){
+    const f=document.createElement("figure"), a=document.createElement("a"), cap=document.createElement("figcaption")
+    const pic=new Image(), label=document.createElement("small")
+    a.target="_blank";a.href=src;pic.alt=title;pic.src=src;a.append(pic)
+    if(mask){const m=new Image();m.className="mask";m.src=mask;m.alt="";a.append(m)}
+    cap.textContent=title;label.textContent=desc||"";cap.append(label);f.append(a,cap);parent.append(f)
+  }
+}
+txt("commit",experiment.commit.slice(0,7));txt("count",rows.length+" / "+experiment.total+" 对")
+for(const name of new Set(rows.map(t=>t.category)))kind.add(new Option(name.replace("/"," / ").replaceAll("_"," "),name))
+function focus(id,row){
+  if(!ui("zoom").checked)return
+  ui(id).querySelectorAll("figure").forEach((item,j)=>{
+    const [x,y,w]=id==="native"&&j===1?row.refBox:row.box
+    for(const el of item.querySelectorAll("img"))el.style.transform="scale("+(1/w)+") translate("+(-100*x)+"%,"+(-100*y)+"%)"
+  })
+}
+function sample(change=false){
+  const items=list();ix.max=items.length-1
+  if(change)ix.value=0
+  const r=items[+ix.value]
+  txt("step",(+ix.value+1)+" / "+items.length)
+  ui("overlay").href=r.overlay
+  tiles("native",[["正常底图",r.base,"编号 "+r.id],["真实参考",r.reference,"编号 "+r.ref,r.gt],
+        ["目标掩膜",r.mask],["原始生成",r.full,"512 × 512",r.mask]])
+  focus("native",r)
+  const stats=r.counts?.native
+  txt("size",stats?"前景像素　512² 网格 "+stats[0]+"　→　64² 网格 "+stats[1]:"")
+  txt("check",r.parity?"同输入低显存回放 · 最大像素差 "+r.parity.max:"")
+  ui("lost").hidden=!stats||stats[1]>0
+  if(r.normal_only)txt("lost","原版输出与对应正常轨迹解码的最大通道差为 "+r.normalDiff+" / 255。扩张后，掩膜内的平均通道变化为 "+r.expandedChange.toFixed(2)+" / 255。")
+  ui("alternate").hidden=!(r.expanded||r.intersect)
+  if(!ui("alternate").hidden){
+    const variant=r.expanded?"expanded":"intersect"
+    txt("probeTitle",r.expanded?"Notebook 的掩膜扩张":"作者答复中的前景交集")
+    txt("probeText","只替换目标掩膜，底图、参考图、文本向量及词元查找方式不变。诊断图未进入下游。")
+    const path="mask-audit/"+variant+"/"+r.category+"/"+r.id+".png"
+    tiles("comparison",[[r.expanded?"正常轨迹解码":"原始掩膜",r.normal_only||r.mask],
+      ["原版回放",r.full],["变换后掩膜",path,"64² 前景 "+r.counts[variant][1]],
+      ["单因素对照",r[variant]]])
+    focus("comparison",r)
+  }
+}
+function jump(id,predicate){
+  const match=rows.find(predicate)
+  if(!match)return
+  ui(id).hidden=false;ui(id).onclick=()=>{kind.value=match.category;ui("zoom").checked=true;ix.max=list().length-1;ix.value=list().indexOf(match);sample()}
+}
+ui("zoom").onchange=()=>sample();jump("jump",r=>r.expanded);jump("fg",r=>r.intersect)
+function move(k){ix.value=(+ix.value+k+list().length)%list().length;sample()}
+ui("prev").onclick=()=>move(-1);ui("next").onclick=()=>move(1)
+kind.onchange=()=>sample(true);ix.oninput=()=>sample();ui("mix").onchange=()=>ui("native").classList.toggle("mark",ui("mix").checked)
+if(experiment.ui&&experiment.notebook){
+  ui("entries").hidden=false
+  tiles("modes",[["原始目标", "source/data/0.jpg"],["Web 界面", "ui/image.png","默认示例 1"],
+      ["扩张后目标","notebook/target.png","半径 3 像素"],["Notebook","notebook/image.png","AGO 命中"]])
+}
+function draw(){
+  const series=attention.cross_profile,i=+ui("time").value,row=series[i]
+  const x=j=>72+83*j,y=v=>165-153*v/.1
+  let svg='<rect x="338" y="11" width="315" height="154" fill="#e2eee8"/>'
+  for(let k=0;k<=4;k++){const h=y(k*.025)
+    svg+='<path d="M62 '+h+'h763" stroke="#dde2e1"/><text x="53" y="'+(h+5)+'" fill="#546361" font-size="13" text-anchor="end">'+(k*.025).toFixed(3)+'</text>'}
+  svg+='<path d="M'+x(i)+' 10v159" stroke="#334141" stroke-dasharray="4 4"/>'
+  for(let [name,c] of [["inside","#09685a"],["outside","#bf5a27"]]){
+    svg+='<polyline fill="none" stroke="'+c+'" stroke-width="2.4" points="'+series.map((s,j)=>x(j)+","+y(s[name])).join(" ")+'"/>'
+    series.forEach((s,j)=>{svg+='<circle fill="'+c+'" cx="'+x(j)+'" cy="'+y(s[name])+'" r="'+(i===j?5:3)+'"/>'})
+    txt(name,(name==="inside"?"掩膜内　":"掩膜外　")+row[name].toFixed(5))
+  }
+  series.forEach((s,j)=>{svg+='<text x="'+x(j)+'" y="190" font-size="13" text-anchor="middle">'+s.step+'</text>'})
+  ui("line").innerHTML=svg;txt("when","第 "+row.step+" 次去噪")
+  ui("heat").src=ui("heatlink").href="attention/cross_attention/timestep_"+row.step+".png"
+  const frame=Math.min(50,row.step+1)
+  tiles("steps",[["正常底图","attention_inputs/400.png"],["目标掩膜","attention_inputs/1.jpg"],
+    ["采样中间图","attention/denoise_"+String(frame).padStart(2,"0")+".png","第 "+frame+" 次"],
+    ["最终输出","attention/image.png"]])
+}
+function layers(){
+  const f=ui("feature").value,n=+ui("layer").value,kind=n<6?"down":n===6?"mid":"up"
+  const stem=f==="self"?"attention/self_"+String(n).padStart(2,"0")+"_":"attention/"+f+"/"+f+"_"+kind+"_Layer"+(n<6?n:n-6-(n>6?1:0))+"_num"
+  txt("where","第 "+(n+1)+" 层 / "+kind+"　"+(n>=9?"移植层":"常规层"))
+  tiles("layers",["正常分支","参考分支","目标分支"].map((label,j)=>[label,stem+j+".png"]))
+}
+if(attention){ui("cross").hidden=false;ui("time").oninput=draw;ui("feature").onchange=ui("layer").oninput=layers;draw();layers()}
+sample(true)
+</script>
+</html>

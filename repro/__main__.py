@@ -10,6 +10,7 @@ import sys
 from repro.common import ROOT, read, require, setup
 
 COMMANDS = {
+    "author": "run pinned upstream programs (see tools/reproduce author --help)",
     "doctor": "check imports, local weights, dataset and mask coverage",
     "demo": "generate one Hazelnut/crack from the repository example and its published vector",
     "prepare": "lock support, holdout, source masks and healthy backgrounds",
@@ -205,6 +206,10 @@ def execute(args):
 def main():
     setup()
     try:
+        if sys.argv[1:2] == ["author"]:
+            from repro import author
+
+            return author.main(sys.argv[2:])
         execute(parse())
     except (ValueError, FileNotFoundError) as e:
         print(f"reproduce: {e}", file=sys.stderr)

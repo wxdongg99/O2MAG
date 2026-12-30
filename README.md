@@ -1,11 +1,17 @@
 # [One-to-More: High-Fidelity Training-Free Anomaly Generation with Attention Control](https://arxiv.org/abs/2603.18093)
 
-**[中文复现指南](docs/REPRODUCE_zh.md)** · [Local environment and offline CLI](requirements-repro.txt)
+**[原作者版本运行与核验](docs/AUTHOR_PROTOCOL_zh.md)** · [环境安装](docs/REPRODUCE_zh.md#在新机器上部署) · [独立工程对照](docs/PILOT_20261230.md)
 
-After setting the local model path in `paths.local.json`, run `tools/reproduce demo` for a single example.
-For a small, disjoint MVTec-AD pilot with fresh AGO vectors, run `tools/reproduce run`.
-See the guide for input layout, the support split, changed defaults and seeded evaluation.
+For an upstream reproduction, use `tools/reproduce author --help`. This path exports the pinned upstream
+commit `ff4d678` and invokes its own scripts. The guide lists input conventions, per-entry differences,
+device requirements and the authors' follow-up clarifications. Run `tools/reproduce author source`
+to check the snapshot. Use `tools/reproduce author notebook` for the original Hazelnut example.
 
+`tools/reproduce run` and `tools/reproduce demo` are separate, modified experiments.
+The original README follows. Read the [compatibility notes](docs/AUTHOR_PROTOCOL_zh.md) before using the
+historical commands, in particular the Gradio dependency conflict and the hard-coded detector device.
+
+---
 
 ## Installation
 
