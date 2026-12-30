@@ -10,7 +10,15 @@ from repro.diagnostics import binary
 from repro.gallery import capture, viewport
 from repro.pair_inputs import ARMS, COUNT
 from repro.pair_render import lock_inputs, outputs
-from repro.pair_audit import checked, inspect_one
+from repro.pair_audit import checked, inspect_one, write_image
+
+
+def projection(mask):
+    """Nearest 256 -> 512 -> 64, then map each active cell back to its 4x4 footprint."""
+    require(mask.shape == (256, 256) and mask.any(), "Invalid mask")
+    latent = mask[::4, ::4]
+    footprint = latent.repeat(4, 0).repeat(4, 1)
+    return latent, float((mask & footprint).sum() / mask.sum())
 
 
 def pair(root, info, plans, label, i, seal):
@@ -28,14 +36,22 @@ def pair(root, info, plans, label, i, seal):
         if seal is not None:
             entry = seal["arms"][a][label][i]
             require(ident(record) == entry["receipt"] and sha(image) == entry["image"], image)
+        require(sha(root / row["mask"]) == row["sha"], "Mask changed")
+        mask = binary(root / row["mask"])
+        grid, coverage = projection(mask)
+        require(int(grid.sum()) == row["area64"] and grid.any(), "Wrong latent mask")
+        file = root / "review" / "latent" / a / p / label / f"{i:03}.png"
+        write_image(file, grid.astype("uint8") * 255)
         item[a] = dict(
+            coverage=round(coverage, 6),
+            gridBox=viewport(grid),
             ref=row["ref"],
             area=row["area"],
             latent=row["area64"],
             match=round(row["ssim"], 5),
             inside=round(record["diagnostic"]["inside"], 3),
             outside=round(record["diagnostic"]["outside"], 3),
-            box=viewport(binary(root / row["mask"])),
+            box=viewport(mask),
             source=row["source"],
             model=row.get("model_seed"),
             noise=row.get("noise_seed"),

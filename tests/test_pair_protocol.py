@@ -18,6 +18,7 @@ from repro import pair_inputs as inputs
 from repro import pair_render as render
 from repro.pair_quality import exhaustive_kid
 from repro.pair_masks import crop
+from repro.pair_gallery import projection
 from edit_anomaly_moregpu_fewshot import load_mask_binary
 from triag.diffuser_utils import LocalBlend
 
@@ -46,6 +47,16 @@ class PairedMasks(unittest.TestCase):
             normal = inputs.decode(mask.read_bytes())
             self.assertEqual(inputs.classify_mask(normal), "pass" if projection.sum() > 0 else "latent")
             np.testing.assert_array_equal(projection[0, 0].numpy(), normal[::4, ::4])
+
+    def test_viewer_shows_the_real_grid_instead_of_a_dilated_mask(self):
+        m = np.zeros((256, 256), dtype=bool)
+        m[0, 0] = m[3, 3] = m[7, 7] = True
+        grid, fraction = projection(m)
+        self.assertEqual(grid.shape, (64, 64))
+        self.assertEqual(int(grid.sum()), 1)
+        self.assertTrue(grid[0, 0])
+        self.assertEqual(fraction, 2 / 3)
+        self.assertEqual(int(m.sum()), 3)
 
     def test_no_geometry_change_even_for_one_pixel(self):
         first = sample((4, 8))

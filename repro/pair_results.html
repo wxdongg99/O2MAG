@@ -76,7 +76,7 @@ summary{cursor:pointer}details{margin-top:14px}footer{padding-top:16px;display:f
 </section>
 <section id="masks">
 <h2>掩膜经过 64 × 64 融合网格后还剩多少差异</h2>
-<p class="sub">每格左侧为 AnomalyDiffusion，右侧为 Qwen。每种缺陷每组保留 500 张不同的原尺寸二值掩膜。下采样后可能只剩一格，或与另一张重合。</p>
+<p class="sub">每格左侧为 AnomalyDiffusion，右侧为 Qwen。每种缺陷每组保留 500 张不同的原尺寸二值掩膜。下采样后可能只剩一格，或与另一张重合。网格覆盖率是融合格映射回原图后覆盖的目标前景比例，逐图等权平均。</p>
 <div class="scroll" id="shapes"></div>
 <p class="sub">面积距离为与同类真实留出面积分布的一维 Wasserstein 距离，单位为百分点。形状 IoU 先去除空白并保持比例、方向，将长边归一到 256，再对每张候选取最接近的留出形状。以上统计均在目标和配对冻结后进行。</p>
 </section>
@@ -146,12 +146,12 @@ function quality(){
   for (const [k,v] of group(p)){
    const ds=(name,n=2)=>duo(...arms.map(a=>fmt(v[a][name],n)));
    more.push([k,ds("kid_all"),ds("kid_heldout"),ds("ic_lpips",4),ds("inside"),ds("outside_mae",3)]);
-   shapes.push([k,fmt(v.ad.heldout_pct,3),ds("mean_pct",3),ds("area_w1_pp",3),ds("matched_iou",3),ds("latent_unique",0),ds("tiny",0),v.ad.same_reference]);
+   shapes.push([k,fmt(v.ad.heldout_pct,3),ds("mean_pct",3),ds("area_w1_pp",3),ds("matched_iou",3),ds("latent_unique",0),ds("tiny",0),ds("grid_coverage_pct",1),v.ad.same_reference]);
   }
  }
  $("quality").innerHTML=tab(["产品","目标来源","KID 全体","KID 留出","KID 留出全组合","IC-LPIPS","内部改动","外部改动"],summary);
  $("qualityClass").innerHTML=tab(["产品 / 缺陷","KID 全体","KID 留出","IC-LPIPS","内部改动","外部改动"],more);
- $("shapes").innerHTML=tab(["产品 / 缺陷","真实面积 %","生成面积 %","面积距离","形状 IoU","不同投影数","仅 1–2 格","同参考对数"],shapes);
+ $("shapes").innerHTML=tab(["产品 / 缺陷","真实面积 %","生成面积 %","面积距离","形状 IoU","不同投影数","仅 1–2 格","网格覆盖 %","同参考对数"],shapes);
 }
 function holdout(){
  let i=$("evalPick").selectedIndex, s=data.samples[i], t=$("which").value, d=s.id.split("/")[2], idx=data.seeds.indexOf(+t);

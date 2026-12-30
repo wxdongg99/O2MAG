@@ -11,11 +11,11 @@ from PIL import Image
 
 from repro.author import COMMIT
 from repro.common import atomic, dump, ident, read, require, sha
-from repro.diagnostics import table
+from repro.diagnostics import table, binary
 from repro.metrics import classify, pixel_metrics
 from repro.pair_audit import checked
 from repro.pair_eval import SEEDS, TASKS, expected_ids, verify_files, verify_predictions
-from repro.pair_gallery import publish, write_data
+from repro.pair_gallery import publish, write_data, projection
 from repro.pair_inputs import ARMS, COUNT
 from repro.pair_quality import exhaustive_kid
 from repro.pair_render import lock_inputs, outputs
@@ -111,6 +111,7 @@ def characterize(root, p, inputs, generated, masks, edits):
                     same_ref=int(t["ref"] == pair["ref"]),
                     area=t["area"],
                     latent=t["area64"],
+                    coverage=projection(binary(root / t["mask"]))[1],
                     image=file.relative_to(root).as_posix(),
                     mask=t["mask"],
                     base=f"normal/{p}/{i:03d}.png",
@@ -121,6 +122,8 @@ def characterize(root, p, inputs, generated, masks, edits):
             label[a] = dict(
                 **scores,
                 **info[a],
+                grid_coverage_pct=100 * mean(r["coverage"] for r in changes),
+                grid_under_half=sum(r["coverage"] < 0.5 for r in changes),
                 inside=mean(r["inside"] for r in changes),
                 outside_mae=mean(r["outside"] for r in changes),
                 median_inside=float(np.median([r["inside"] for r in changes])),

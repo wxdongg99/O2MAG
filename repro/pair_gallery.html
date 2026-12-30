@@ -27,6 +27,7 @@ input[type=checkbox]{width:16px;height:16px;margin:0}#state{line-height:1.55}
 .box{position:relative;width:100%;aspect-ratio:1;overflow:hidden;background:#e8edef;display:block;border:1px solid var(--line);border-radius:3px}
 .box img{position:absolute;max-width:none;top:0;left:0;width:100%;height:auto}
 
+.box img[src^="latent/"]{image-rendering:pixelated}
 .box .tint{pointer-events:none;display:none;filter:url(#paint);opacity:.55}
 .showmask .box .tint{display:block}figcaption{padding:4px 0 0}
 .hint{padding:14px 0;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
@@ -50,14 +51,14 @@ details>p{max-width:1110px;margin:8px 0}
 <label>顺序<select id="order"><option value="id">原始编号</option><option value="ad">AD 内部改动从小到大</option><option value="qwen">Qwen 内部改动从小到大</option><option value="tiny">潜空间掩膜从小到大</option><option value="same">相同参考优先</option></select></label>
 </section>
 <div class="switches"><div id="state" aria-live="polite"></div>
-<div class="flex"><label><input type="checkbox" id="outline">叠加掩膜</label><label><input type="checkbox" id="local">放大参考和底图</label></div></div>
+<div class="flex"><label><input type="checkbox" id="outline">叠加掩膜</label><label><input type="checkbox" id="projection">显示 64×64 融合网格</label><label><input type="checkbox" id="local">放大参考和底图</label></div></div>
 <section id="grid" aria-label="AnomalyDiffusion 和共享 EMA 50N 的配对生图"></section>
 <section class="hint">
 <p>点击图像打开原始文件。最后一列显示最大连通区域附近的局部，完整图保留全部细小分支。掩膜叠加只用于检查。</p>
 <details><summary>查看口径与限制</summary>
 <p>两行都由原版 O2MAG 三分支编辑器生成。Qwen 仅提供目标掩膜。作者的面积过滤与 SSIM 匹配可随目标而改变参考图。相同编号在两行使用相同底图，且限定在同一真实训练参考池内。</p>
 <p>内部与外部改动均为生成图与最后一次局部融合所用正常潜变量单独解码后的 RGB 平均绝对差，范围 0–255。数值小可能表示改动微弱，不能直接判定缺陷有无。展示底图采用模型输入的双线性缩放，按字节取整，仅用于观察。</p>
-<p>潜空间数字是最近邻映射到 64×64 后剩余的前景格数。原掩膜保持不变。交叉注意力强化的词元按原版完整类名查找，带下划线的复合类名没有命中。</p>
+<p>潜空间数字是最近邻映射到 64×64 后剩余的前景格数。网格覆盖率是把每个前景格展开为对应的 4×4 原始像素块后，覆盖的目标前景像素占比。网格开关仅显示 LocalBlend 使用的投影，其他注意力层另有各自的采样尺度。原掩膜保持不变。交叉注意力强化的词元按原版完整类名查找，带下划线的复合类名没有命中。</p>
 </details></section>
 </main>
 <script src="pairs.js"></script>
@@ -88,15 +89,16 @@ function render(j) {
   $("state").textContent="#"+pad(i)+"　"+d+"　·　种子 "+row.seed+"　·　"+(row.ad.ref===row.qwen.ref?"两组使用同一参考图":"两组匹配到不同参考图");
   const frame="../normal512/"+p+"/"+pad(i)+".png", local=$("local").checked;
   $("grid").innerHTML=["ad","qwen"].map(a=>{
-    const t=row[a], mask="../binary/"+a+"/"+k+"/"+pad(i)+".png", ref="references/"+k+"/"+t.ref, image="../generated/"+k+"/"+pad(i,4)+"/"+a+".png";
+    const projected=$("projection").checked, t=row[a], box=projected?t.gridBox:t.box;
+    const mask=(projected?"latent/":"../binary/")+a+"/"+k+"/"+pad(i)+".png", ref="references/"+k+"/"+t.ref, image="../generated/"+k+"/"+pad(i,4)+"/"+a+".png";
     const how=a==="qwen"?"模型种子 "+t.model:(t.source.endsWith("refill")?"同源补采":"原始掩膜库");
     const words=t.dae.length?t.dae.join(", "):"未命中";
-    return `<article class="row ${a}"><div class="stat"><h2>${pretty[a]}</h2><small>${how}</small><span>面积 <b>${(100*t.area/65536).toFixed(2)}%</b></span><span>潜空间 <b>${t.latent} 格</b></span><span>内部 <b>${t.inside.toFixed(2)}</b> · 外部 <b>${t.outside.toFixed(2)}</b></span><span>强化词元 ${words}</span></div>`
-      +tile(frame,"正常底图 · "+pad(i),local?t.box:null,mask)
+    return `<article class="row ${a}"><div class="stat"><h2>${pretty[a]}</h2><small>${how}</small><span>面积 <b>${(100*t.area/65536).toFixed(2)}%</b></span><span>潜空间 <b>${t.latent} 格</b></span><span>网格覆盖 <b>${(100*t.coverage).toFixed(1)}%</b></span><span>内部 <b>${t.inside.toFixed(2)}</b> · 外部 <b>${t.outside.toFixed(2)}</b></span><span>强化词元 ${words}</span></div>`
+      +tile(frame,"正常底图 · "+pad(i),local?box:null,mask)
       +tile(ref+".png","参考图 "+t.ref+" · SSIM "+t.match.toFixed(3),local?t.refBox:null,ref+"_mask.png")
-      +tile(mask,"目标掩膜 · "+t.area.toLocaleString()+" 像素")
+      +tile(mask,projected?"融合网格 · "+t.latent+" 格":"目标掩膜 · "+t.area.toLocaleString()+" 像素")
       +tile(image,"O2MAG · 512 × 512",null,mask)
-      +tile(image,"编辑局部 · "+(1/t.box[2]).toFixed(1)+"×",t.box,mask)+"</article>";
+      +tile(image,"编辑局部 · "+(1/box[2]).toFixed(1)+"×",box,mask)+"</article>";
   }).join("");
   history.replaceState(null,"","#"+k+"/"+i);
 }
@@ -110,6 +112,10 @@ $("id").onchange=e=>{const j=rows.findIndex(x=>x.i===+e.target.value);if(j<0){e.
 $("order").onchange=()=>reset();$("group").onchange=()=>reset(rows[pos]?.i);
 $("outline").onchange=e=>$("grid").classList.toggle("showmask",e.target.checked);
 $("local").onchange=()=>render(pos);
+$("projection").onchange=()=>{
+  if($("projection").checked && !$("outline").checked)$("outline").click();
+  render(pos);
+};
 document.addEventListener("keydown",e=>{if(e.target.matches("input,select"))return;if(e.key==="ArrowRight")render(pos+1);if(e.key==="ArrowLeft")render(pos-1)});
 const [p,d,id]=location.hash.slice(1).split("/");
 $("group").value=db[p+"/"+d]?.length?p+"/"+d:Object.keys(db).find(k=>db[k].length);
