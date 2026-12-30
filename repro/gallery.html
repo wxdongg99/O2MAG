@@ -144,6 +144,7 @@ if(scores){
   text("protocol","固定第 30 轮分类与第 200 轮定位。表中为百分数，± 表示 "+scores.seeds.length+" 个下游种子间的样本标准差。")
   for(let [p,r] of Object.entries(scores.products)){
     addRow("rows",[p,fmt(r.classification.final.accuracy),...["ap_i","auroc_p","ap_p","f1_p","pro_p"].map(k=>fmt(r.localization.final[k]))])
+    if(r.background)addRow("quality",[p+" · 未编辑底图",...["kid_all","kid_holdout","ic_lpips"].map(k=>r.background[k]==null?"—":r.background[k].toFixed(k=="ic_lpips"?4:2)),"—","—"])
     addRow("quality",[p,...["kid_all","kid_holdout","ic_lpips","inside","outside"].map(k=>r.quality[k]==null?"—":r.quality[k].toFixed(k=="ic_lpips"?4:2))])
   }
 }

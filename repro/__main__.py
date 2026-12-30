@@ -17,6 +17,7 @@ COMMANDS = {
     "render": "run the original 50-step three-branch sampler and write PNG/mask receipts",
     "verify": "check every required source, fit, output and receipt",
     "gallery": "openable HTML preview of completed pairs, even while rendering",
+    "background": "diagnose KID and IC-LPIPS on the unchanged input backgrounds after quality",
     "quality": "score the RGB images against real data and measure diversity",
     "eval": "fit ResNet-34 or U-Net on accepted outputs only",
     "report": "aggregate fixed-endpoint scores and build the local gallery",
@@ -43,7 +44,7 @@ def parse(argv=None):
             sub.add_argument("--count", type=int, default=32, help="generated pairs per defect")
         if name in ("prepare", "run"):
             sub.add_argument("--seed", type=int, default=2025)
-        if name in ("demo", "ago", "render", "quality", "eval", "run"):
+        if name in ("demo", "ago", "render", "quality", "background", "eval", "run"):
             sub.add_argument("--device", default="auto", help="auto, cpu, cuda or cuda:<logical ID>")
         if name in ("eval", "report", "run"):
             sub.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 7])
@@ -181,6 +182,10 @@ def execute(args):
         from repro.gallery import build
 
         return build(args)
+    if name == "background":
+        from repro.background import measure
+
+        return measure(args)
     if name in ("quality", "run"):
         from repro.quality import measure
 

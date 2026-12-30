@@ -116,3 +116,27 @@ def write_details(args, plan, quality, summary):
             rows.append(row)
     table(args.run / "report" / "defects.csv", rows)
     table(args.run / "report" / "controls.csv", list(control_rows(args.run, plan)))
+
+
+def classification_fit(folder, receipt, dataset, holdout):
+    """Reload the final classifier on CPU. Use the original generated inputs once each."""
+    import torch
+    from torchvision.models import resnet34
+    from repro.metrics import classify
+
+    state = torch.load(folder / "final.pt", map_location="cpu", weights_only=True)
+    require(
+        state["labels"] == receipt["labels"]
+        and state["epoch"] == receipt["spec"]["epochs"]
+        and state["task"] == "classification",
+        "Checkpoint has wrong classes or epoch",
+    )
+    model = resnet34(weights=None, num_classes=len(state["labels"])).eval()
+    model.load_state_dict(state["model"], strict=True)
+    x, labels = dataset.datasets[0].tensors
+    with torch.no_grad():
+        train = classify(labels.numpy(), torch.cat([model(b) for b in x.split(16)]).numpy())
+        logits = torch.cat([model(b) for b in holdout.images.split(16)]).numpy()
+    with np.load(folder / "final.npz", allow_pickle=False) as stored:
+        changed = int(np.count_nonzero(logits.argmax(1) != stored["logits"].argmax(1)))
+    return dict(n=len(x), train=train, changed_on_cpu=changed)

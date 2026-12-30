@@ -8,6 +8,7 @@ from statistics import mean, stdev
 import numpy as np
 
 from repro import checks, downstream, metrics, quality
+from repro.diagnostics import classification_fit, write_details
 from repro.common import atomic, dump, read, require, sha
 
 METRICS = {
@@ -55,7 +56,12 @@ def replay(folder, run, holdout):
 
 def collect(args, plan, p, task, info):
     train, test, ids = downstream.datasets(args, p, task, plan)
-    del train
+    if task == "classification":
+        labels = sorted(plan["roster"][p])
+        require(
+            [labels[i] for i in test.labels] == [name.split("/")[-2] for name in ids],
+            f"Wrong class IDs for {p}",
+        )
     test = downstream.Holdout(test, task, "cpu")
     traces = []
     fields = METRICS[task]
@@ -83,6 +89,8 @@ def collect(args, plan, p, task, info):
                 ],
             )
         )
+        if task == "classification":
+            traces[-1]["fit"] = classification_fit(folder, receipt, train, test)
     return dict(
         n=len(ids),
         seeds=traces,
@@ -179,6 +187,37 @@ def write_reports(path, summary):
             record["quality"][k] for k in ("kid_all", "kid_holdout", "ic_lpips", "inside", "outside")
         ]
         lines.append(f"| {p} | " + " | ".join("–" if v is None else f"{v:.4f}" for v in values) + " |")
+        if "background" in record:
+            base = record["background"]
+            values = [base[k] for k in ("kid_all", "kid_holdout", "ic_lpips")]
+            lines.append(
+                f"| {p} 正常底图 | "
+                + " | ".join("–" if v is None else f"{v:.4f}" for v in values)
+                + " | – | – |"
+            )
+    if any("background" in r for r in products.values()):
+        lines.extend(
+            ["", "正常底图行是事后对照。未经过生成器，用同一组真实图、配对编号与 KID 子采样。"]
+        )
+    lines.extend(
+        [
+            "",
+            "## 分类器回放",
+            "",
+            "每个末轮分类器在 CPU 上重新加载。合成训练集每图只算一次，分开报告真实留出集。",
+            "",
+            "| 产品 | 种子 | 训练集正确数 | 留出集正确数 | CPU 与原预测不一致数 |",
+            "|---|---:|---:|---:|---:|",
+        ]
+    )
+    for p, record in products.items():
+        cls = record["classification"]
+        for r in cls["seeds"]:
+            fit = r["fit"]
+            lines.append(
+                f"| {p} | {r['seed']} | {fit['train']['correct']}/{fit['n']} | "
+                f"{r['final']['correct']}/{cls['n']} | {fit['changed_on_cpu']} |"
+            )
     with atomic(path / "metrics.csv") as f:
         with f.open("w", newline="") as stream:
             writer = csv.writer(stream)
@@ -193,7 +232,6 @@ def write_reports(path, summary):
 
 def report(args):
     from repro.gallery import build
-    from repro.diagnostics import write_details
 
     plan, info = checks.verify(args)
     scores = read(args.run / "quality.json")
@@ -205,11 +243,27 @@ def report(args):
         "Stale image metrics",
     )
     summary = dict(seeds=args.seeds, count=plan["count"], plan=scores["plan"], products={}, **info)
+    background = None
+    if (args.run / "background.json").is_file():
+        from repro import background as control
+
+        background = read(args.run / "background.json")
+        require(
+            background["quality"] == sha(args.run / "quality.json")
+            and background["generated"] == info["set_sha"]
+            and background["runner"] == sha(control.__file__),
+            "Recompute the normal-background control with tools/reproduce background",
+        )
     for p, labels in plan["roster"].items():
         _, subset = checks.verify(args, p)
         record = dict(
             labels=sorted(labels), quality=average(scores["labels"][p + "/" + d] for d in labels)
         )
+        if background:
+            record["background"] = {}
+            for key in ("kid_all", "kid_holdout", "ic_lpips"):
+                values = [background["labels"][p + "/" + d][key] for d in labels]
+                record["background"][key] = mean(values) if None not in values else None
         for task in METRICS:
             record[task] = collect(args, plan, p, task, subset)
         summary["products"][p] = record

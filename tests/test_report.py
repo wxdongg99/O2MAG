@@ -32,6 +32,34 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(row["reference_iou"], 0.0)
             self.assertEqual(row["uses"], 1)
 
+    def test_background_control_uses_only_normal_rgb(self):
+        from repro.background import normal_inputs
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            normal = root / "normal"
+            normal.mkdir()
+            a = np.zeros((32, 32, 3), dtype=np.uint8)
+            a[:, :, 0] = 255
+            Image.fromarray(a).save(normal / "red.png")
+            task = dict(normal="normal/red.png")
+            outputs = normal_inputs(root, [task, task], root / "control")
+            self.assertEqual(outputs[0], outputs[1])
+            with Image.open(outputs[0]) as image:
+                self.assertEqual(image.size, (512, 512))
+                self.assertEqual(image.getpixel((10, 10)), (255, 0, 0))
+            self.assertFalse((root / "generated").exists())
+
+    def test_wrong_class_order_cannot_be_replayed(self):
+        import torch
+
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            torch.save(dict(epoch=30, task="classification", labels=["b", "a"]), folder / "final.pt")
+            meta = dict(labels=["a", "b"], spec=dict(epochs=30))
+            with self.assertRaisesRegex(ValueError, "Checkpoint"):
+                diagnostics.classification_fit(folder, meta, None, None)
+
     def test_viewport_follows_largest_component(self):
         from repro.gallery import viewport
 
