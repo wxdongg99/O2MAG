@@ -157,6 +157,10 @@ def diagnostics(root, kit, p, a, seed, items, per_class, assays):
     cls_ids, loc_ids = pc["job"]["ids"], pl["job"]["ids"]
     with np.load(cls / "selected.npz", allow_pickle=False) as predicted:
         c = classify(predicted["truth"], predicted["logits"])
+        require(
+            cs["selected"]["total"] == len(cls_ids) and c["correct"] == cs["selected"]["correct"],
+            "Classification denominator or vote count changed",
+        )
         votes = [classes[k] for k in predicted["logits"].argmax(-1)]
         for row, actual, pred in zip(cls_ids, predicted["truth"], votes, strict=True):
             require(classes[actual] == Path(row).parent.name, row)
@@ -198,7 +202,7 @@ def diagnostics(root, kit, p, a, seed, items, per_class, assays):
         cls_epoch=cs["best_epoch"],
         top1=100 * c["accuracy"],
         correct=c["correct"],
-        total=c["total"],
+        total=len(cls_ids),
         macro_recall=100 * c["macro_recall"],
         final_top1=100 * cs["final"]["accuracy"],
         late_top1=100 * mean(row["accuracy"] for row in cs["curve"][-10:]),

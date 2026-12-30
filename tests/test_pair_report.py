@@ -75,6 +75,42 @@ class PairedScores(unittest.TestCase):
 
 
 class LoaderFiles(unittest.TestCase):
+    def test_classifier_count_excludes_normal_detector_cases(self):
+        with TemporaryDirectory() as name:
+            root = Path(name)
+            cls = root / "cls"
+            cls.mkdir()
+            loc = root / "loc"
+            loc.mkdir()
+            cls_ids = ["grid/test/bent/004.png", "grid/test/glue/003.png"]
+            loc_ids = cls_ids + ["grid/test/good/002.png"]
+            np.savez(cls / "selected.npz", truth=[0, 1], logits=np.eye(2))
+            gt = np.zeros((3, 4, 4), dtype=np.float32)
+            gt[:2, :2, 1] = 1.0
+            np.savez(loc / "selected.npz", scores=[1.0, 1.0, 0.0], masks=gt, maps=gt)
+            kit = dict(roster={"bent": dict(test=["004.png"]), "glue": dict(test=["003.png"])})
+            cs = dict(
+                best_epoch=1,
+                selected=dict(correct=2, total=2),
+                final=dict(accuracy=0.5),
+                curve=[dict(accuracy=0.5)] * 30,
+            )
+            ls = dict(best_epoch=3, selected=dict(ap_p=0.7), final=dict(ap_p=0.5, pro_p=0.6))
+            runs = dict(
+                classification=(cls, dict(job=dict(labels=["bent", "glue"], ids=cls_ids), results=cs)),
+                localization=(loc, dict(job=dict(ids=loc_ids), results=ls)),
+            )
+
+            def collect():
+                assays = {s: {"ad": dict(votes=[], scores=[], maps=[])} for s in loc_ids}
+                return pair_report.diagnostics(root, kit, "grid", "ad", 0, runs, [], assays)
+
+            row = collect()
+            self.assertEqual((row["correct"], row["total"], row["top1"]), (2, 2, 100.0))
+            cs["selected"]["total"] = 3
+            with self.assertRaises(ValueError):
+                collect()
+
     def test_detector_and_classifier_share_one_lossless_image(self):
         with TemporaryDirectory() as folder, patch.object(pair_eval, "COUNT", 1):
             root = Path(folder)
