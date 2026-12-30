@@ -108,6 +108,13 @@ def build(args, summary=None):
             )
         )
     require(rows, "No completed pairs")
+    # A subsequent preview must not erase the final score panel.
+    if summary is None and len(rows) == len(plan["tasks"]) and (out / "summary.json").is_file():
+        candidate = read(out / "summary.json")
+        if candidate["plan"] == sha(args.run / "plan.json"):
+            _, info = checks.verify(args)
+            if candidate["set_sha"] == info["set_sha"]:
+                summary = candidate
     contact_sheet(rows, out)
     payload = json.dumps(
         dict(rows=rows, total=len(plan["tasks"]), scores=summary),

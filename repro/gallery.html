@@ -38,7 +38,7 @@ svg{display:block;width:100%;height:auto}
 </style>
 <main>
 <header><h1>O2MAG <span style="font-weight:400">/ MVTec-AD 缺陷生成</span></h1>
-<div class="links"><strong id="total"></strong><a href="samples.png">查看各类首张图</a><a id="metrics" hidden href="metrics.csv">下载分数</a></div></header>
+<div class="links"><strong id="total"></strong><a href="samples.png">查看各类首张图</a><a id="metrics" hidden href="metrics.csv">逐种子分数</a><a id="details" hidden href="defects.csv">逐类数据</a></div></header>
 <section aria-label="查看生成对照">
 <div class="bar"><select id="category" aria-label="缺陷类别"></select>
 <button id="previous" aria-label="上一张">←</button><input id="number" type="range" min="0" value="0" aria-label="样本序号">
@@ -68,7 +68,7 @@ svg{display:block;width:100%;height:auto}
 <p>下图联动当前产品。横轴为下游训练轮次，纵轴为留出集指标。曲线只用来复核，主表固定取最后一轮。</p>
 <div class="charts" id="charts"></div>
 <h2>生成质量与多样性</h2>
-<div class="overflow"><table><thead><tr><th>缺陷</th><th>KID 全部 ↓</th><th>KID 留出 ↓</th><th>IC-LPIPS ↑</th><th>掩膜内差</th><th>掩膜外差</th></tr></thead><tbody id="quality"></tbody></table></div>
+<div class="overflow"><table><thead><tr><th>产品</th><th>KID 全部 ↓</th><th>KID 留出 ↓</th><th>IC-LPIPS ↑</th><th>掩膜内差</th><th>掩膜外差</th></tr></thead><tbody id="quality"></tbody></table></div>
 <p>KID × 1000 采用 50 次子采样，样本少时可能为负。IC-LPIPS 计算同簇合成 RGB 图的感知距离。内外差为相对底图的平均绝对变化，按每通道 0–255 计。</p>
 </section>
 </main>
@@ -127,7 +127,7 @@ function addRow(id,values){
   values.forEach(v=>row.insertCell().textContent=v)
 }
 if(scores){
-  get("performance").hidden=false;get("metrics").hidden=false
+  get("performance").hidden=false;get("metrics").hidden=false;get("details").hidden=false
   const fmt=r=>r.mean.toFixed(2)+(r.sd==null?"":" ± "+r.sd.toFixed(2))
   text("protocol","固定第 30 轮分类与第 200 轮定位。表中为百分数，± 表示 "+scores.seeds.length+" 个下游种子间的样本标准差。")
   for(let [p,r] of Object.entries(scores.products)){

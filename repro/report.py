@@ -193,6 +193,7 @@ def write_reports(path, summary):
 
 def report(args):
     from repro.gallery import build
+    from repro.diagnostics import write_details
 
     plan, info = checks.verify(args)
     scores = read(args.run / "quality.json")
@@ -214,3 +215,4 @@ def report(args):
         summary["products"][p] = record
     write_reports(args.run / "report", summary)
     build(args, summary)
+    write_details(args, plan, scores, summary)
