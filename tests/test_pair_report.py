@@ -1,0 +1,139 @@
+"""Test the matched-seed statistics, output checks, loader view, and foreground display."""
+
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import cv2
+import numpy as np
+from PIL import Image
+
+from repro import pair_eval, pair_report
+from repro.common import dump, ident, sha
+from repro.pair_audit import checked
+
+
+class PairedScores(unittest.TestCase):
+    def test_product_average_is_paired_before_computing_sd(self):
+        rows = [
+            dict(product=p, seed=s, arm=a, top1=base + j + delta)
+            for p, base in (("bottle", 80.0), ("grid", 30.0))
+            for a, delta in (("ad", 0.0), ("qwen", 3.0))
+            for j, s in enumerate((0, 1, 7))
+        ]
+        stat = pair_report.aggregate(rows[::-1], "top1")
+        self.assertEqual(stat["ad"]["values"], [55, 56, 57])
+        self.assertEqual(stat["ad"]["sd"], 1)
+        self.assertEqual(stat["delta"], dict(mean=3.0, sd=0.0, values=[3.0, 3.0, 3.0]))
+        with self.assertRaises(ValueError):
+            pair_report.aggregate(rows[1:], "top1")
+        with self.assertRaises(ValueError):
+            pair_report.aggregate(rows + [rows[0]], "top1")
+
+    def test_seed_set_not_just_seed_count(self):
+        with self.assertRaises(ValueError):
+            pair_report.comparison({0: 1, 1: 2, 7: 3}, {0: 1, 1: 2, 42: 3})
+
+    def test_diagnostic_checker_requires_binding_to_run(self):
+        with TemporaryDirectory() as folder:
+            base = Path(folder)
+            f = base / "quality/bottle/ad/broken_large.json"
+            data = dict(
+                config=dict(
+                    product="bottle",
+                    defect="broken_large",
+                    arm="ad",
+                    inputs="different",
+                    vgg_tf32=False,
+                    seed=2025,
+                )
+            )
+            dump(f, dict(data, fingerprint=ident(data)))
+            with self.assertRaises(ValueError):
+                pair_report.quality(base, "bottle", "broken_large", "ad", {}, {})
+
+    def test_rounded_classifier_output_tied_to_reloaded_votes(self):
+        with TemporaryDirectory() as folder:
+            base = Path(folder)
+            job = dict(
+                task="classification",
+                ids=["grid/test/glue/007.png", "grid/test/thread/009.png"],
+                labels=["glue", "thread"],
+            )
+            (base / "train.log").write_text(
+                "".join(f"Epoch: {n} Accuracy: {1.0 if n == 3 else 0.5:.4f}\n" for n in range(30))
+            )
+            (base / "test.log").write_text("Accuracy: 1.0000\n")
+            pred = base / "selected.npz"
+            np.savez(pred, truth=[0, 1], logits=np.eye(2))
+            s = pair_eval.verify_predictions(base, job)
+            self.assertEqual((s["best_epoch"], s["final"]["accuracy"]), (4, 0.5))
+            np.savez(pred, truth=[0, 1], logits=np.eye(2)[::-1])
+            with self.assertRaises(ValueError):
+                pair_eval.verify_predictions(base, job)
+
+
+class LoaderFiles(unittest.TestCase):
+    def test_detector_and_classifier_share_one_lossless_image(self):
+        with TemporaryDirectory() as folder, patch.object(pair_eval, "COUNT", 1):
+            root = Path(folder)
+            p, d = "grid", "bent"
+            inputs = dict(product=p, roster={d: {}}, real={})
+            before = root / "checks/grid-inputs.json"
+            dump(before, dict(inputs, fingerprint=ident(inputs)))
+            groups = {}
+            for a in pair_eval.ARMS:
+                image, stamp = pair_eval.outputs(root, p, d, 0, a)
+                image.parent.mkdir(parents=True, exist_ok=True)
+                Image.new("RGB", (512, 512), "red").save(image)
+                binary = root / "binary" / a / p / d / "000.png"
+                binary.parent.mkdir(parents=True)
+                Image.new("L", (512, 512), 1).save(binary)
+                dump(stamp, dict(id=a))
+                groups[a] = {
+                    d: [
+                        dict(
+                            id=0,
+                            ref="002",
+                            image=sha(image),
+                            mask=sha(binary),
+                            receipt=ident(dict(id=a)),
+                        )
+                    ]
+                }
+            done = dict(inputs=sha(before), arms=groups, product=p, count=1, original=pair_eval.COMMIT)
+            dump(root / "checks/grid-generated.json", dict(done, fingerprint=ident(done)))
+            pair_eval.pack(root, p, root / "kit")
+            self.assertEqual(checked(root / "kit/kit.json")["arms"], groups)
+            for a in pair_eval.ARMS:
+                f, alias, mask = pair_eval.file_in_kit(root / "kit" / a / p, d, groups[a][d][0])
+                self.assertTrue(f.samefile(alias))
+                for file in (f, alias, mask):
+                    with Image.open(file) as im:
+                        self.assertEqual(im.format, "PNG")
+                self.assertEqual(mask.name, "0.jpg")
+
+    def test_test_view_preserves_full_probability_range(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            photo = "grid/test/good/000.png"
+            (root / photo).parent.mkdir(parents=True)
+            Image.new("RGB", (256, 256), "orange").save(root / photo)
+            gt = np.zeros((256, 256), dtype=np.float32)
+            kit = dict(real={photo: sha(root / photo)})
+            item = {
+                a: dict(maps=[gt + 0.05, gt + 0.1, gt + 0.15], votes=[], scores=[0.05, 0.1, 0.15])
+                for a in pair_eval.ARMS
+            }
+            batch = pair_report.export_test(root, root, kit, {photo: dict(gt=gt, **item)})
+            base = root / "review" / batch[0]["folder"]
+            self.assertEqual(len(list(base.glob("*.png"))), 10)
+            self.assertTrue(
+                np.array_equal(cv2.imread(str(base / "ad-avg.png")), cv2.imread(str(base / "ad-1.png")))
+            )
+            self.assertFalse(batch[0]["ad"]["votes"])
+
+
+if __name__ == "__main__":
+    unittest.main()
