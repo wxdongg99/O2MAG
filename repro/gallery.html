@@ -15,7 +15,7 @@ small,.note,p{color:#627273}p{margin:6px 0 16px}strong{color:#0b6458}
 button,select{border:1px solid #bbc8c5;background:#fff;color:inherit;cursor:pointer;padding:8px 12px;border-radius:7px;font:inherit}
 .bar{justify-content:flex-start;margin:19px 0 15px}
 .bar small{margin-left:auto} input[type=range]{flex-grow:1;min-width:100px;accent-color:#167768}
-#count{min-width:76px;font:15px ui-monospace,monospace} #overlay{accent-color:#167768}
+#count{min-width:76px;font:15px ui-monospace,monospace} input[type=checkbox]{accent-color:#167768}
 .board {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
 figure{margin:0;position:relative;overflow:hidden}
 figure a {display:block;position:relative;background:#171a1a;aspect-ratio:1;border-radius:8px;overflow:hidden}
@@ -43,6 +43,7 @@ svg{display:block;width:100%;height:auto}
 <div class="bar"><select id="category" aria-label="缺陷类别"></select>
 <button id="previous" aria-label="上一张">←</button><input id="number" type="range" min="0" value="0" aria-label="样本序号">
 <button id="next" aria-label="下一张">→</button><span id="count"></span>
+<label><input type="checkbox" id="zoom"> 局部放大</label>
 <label><input type="checkbox" id="overlay"> 叠加掩膜</label></div>
 <div class="board" id="photos">
 <figure><a target="_blank"><img id="normal" alt="正常训练图"></a><figcaption>正常底图<small id="base"></small></figcaption></figure>
@@ -51,7 +52,7 @@ svg{display:block;width:100%;height:auto}
 <figure><a target="_blank"><img id="full" alt="生成缺陷图"><img class="mask" id="overlayMask" alt=""></a><figcaption>合成结果<small id="index"></small></figcaption></figure>
 </div>
 <div class="meta line"><span id="prompt"></span><span class="note" id="tokens"></span></div>
-<p>点击图片打开原图。用 ← → 键查看同类样本。参考图来自训练池，白色区域标出目标位置。叠加选项只改变页面显示。</p>
+<p>点击图片打开原图。用 ← → 键查看同类样本。参考图来自训练池，白色区域标出目标位置。局部放大时，底图、掩膜和结果对准目标最大连通区域，参考图对准自身最大缺陷。</p>
 </section>
 <section id="compare" hidden><h2>固定输入的生成对照</h2>
 <p>每个可用类别固定看第 000 张。只替换一个环节，以下图片不进入下游训练。</p>
@@ -80,6 +81,14 @@ const setPic=(id,path)=>{let im=get(id);im.src=path;if(!im.classList.contains("m
 const colors=["#0e7464","#b75427","#515eb6","#87376b"]
 text("total",rows.length+" / "+total+" 张")
 labels.forEach(name=>select.add(new Option(name.split("/").join("  /  ").replaceAll("_"," "),name)))
+function crop(ids,box){
+  const [x,y,w]=get("zoom").checked?box:[0,0,1]
+  for(let id of ids){
+    const style=get(id).style
+    style.transformOrigin="0 0"
+    style.transform="scale("+(1/w)+") translate("+(-100*x)+"%,"+(-100*y)+"%)"
+  }
+}
 function chart(p,task,title){
   const series=scores.products[p][task].seeds, n=series[0].trajectory.length
   const x=i=>39+438*i/(n-1), y=v=>153-138*v
@@ -104,6 +113,8 @@ function show(change=false){
   const i=Number(slider.value), r=items[i], control=items.find(item=>item.id==="000")
   for(let k of ["normal","ref","refMask","mask","full"])setPic(k,r[k])
   setPic("overlayMask",r.mask)
+  crop(["normal","mask","full","overlayMask"],r.crop)
+  crop(["ref","refMask"],r.refCrop)
   text("base","源编号 "+r.base);text("refId","编号 "+r.reference);text("index","样本 "+r.id)
   text("area","占比 "+r.area+"%");text("prompt",r.prompt)
   text("tokens","AGO 500 步  ·  DDIM 50 步  ·  CFG 7.5  ·  DAE 词元 "+r.tokens.join(" / "))
@@ -111,6 +122,7 @@ function show(change=false){
   get("compare").hidden=!control||!Object.values(control.controls).some(Boolean)
   if(!get("compare").hidden){
     setPic("compareFull",control.full)
+    crop(["compareFull","literal","no-ago"],control.crop)
     for(let name of ["no-ago","literal"]){
       let src=control.controls[name]
       get(name).closest("figure").hidden=!src
@@ -136,6 +148,7 @@ if(scores){
   }
 }
 select.onchange=()=>show(true);slider.oninput=()=>show()
+get("zoom").onchange=()=>show()
 get("overlay").onchange=e=>get("photos").classList.toggle("show",e.target.checked)
 function move(by){slider.value=(Number(slider.value)+by+group().length)%group().length;show()}
 get("previous").onclick=()=>move(-1);get("next").onclick=()=>move(1)

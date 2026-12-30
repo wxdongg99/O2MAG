@@ -32,6 +32,20 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(row["reference_iou"], 0.0)
             self.assertEqual(row["uses"], 1)
 
+    def test_viewport_follows_largest_component(self):
+        from repro.gallery import viewport
+
+        mask = np.zeros((64, 64), bool)
+        mask[0, 1] = True
+        mask[50:62, 50:63] = True
+        x, y, width = viewport(mask)
+        self.assertGreater(x, 0.6)
+        self.assertGreater(y, 0.6)
+        self.assertLessEqual(x + width, 1)
+        self.assertLessEqual(y + width, 1)
+        self.assertGreaterEqual(x + width, 63 / 64)
+        self.assertEqual(viewport(np.ones_like(mask)), [0, 0, 1])
+
     def test_sample_sd_and_single_seed(self):
         traces = [dict(final=dict(x=v)) for v in (0.7, 0.8, 0.9)]
         s = report.aggregate(traces, ["x"], "final")

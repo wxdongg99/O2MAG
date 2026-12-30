@@ -68,6 +68,27 @@ def contact_sheet(rows, out):
     plt.close(fig)
 
 
+def viewport(mask):
+    """Return a bounded, square view in relative image coordinates."""
+    from scipy.ndimage import label
+
+    ids, count = label(mask, structure=np.ones((3, 3), dtype=int))
+    require(count > 0, "Empty gallery mask")
+    # Small isolated pixels can span the image. Keep an unmodified full view
+    # available, and center the optional crop on the largest connected component.
+    largest = np.bincount(ids.ravel())[1:].argmax() + 1
+    y, x = np.nonzero(ids == largest)
+    height, width = mask.shape
+    side = min(
+        1.0, max(0.2, 1.55 * max((x.max() - x.min() + 1) / width, (y.max() - y.min() + 1) / height))
+    )
+
+    def origin(v, n):
+        return float(np.clip((v.min() + v.max() + 1) / (2 * n) - side / 2, 0.0, 1.0 - side))
+
+    return [origin(x, width), origin(y, height), float(side)]
+
+
 def build(args, summary=None):
     plan = checked_plan(args.run)
     checks.check_tasks(plan)
@@ -75,6 +96,7 @@ def build(args, summary=None):
     out = args.run / "report"
     out.mkdir(parents=True, exist_ok=True)
     rows = []
+    boxes = {}
     for t in plan["tasks"]:
         image = output(args.run, t, plan, model, "full")
         if not image:
@@ -89,6 +111,9 @@ def build(args, summary=None):
         rec = read(generate.artifacts(args.run, t)[2])
         with Image.open(args.run / t["target"]) as im:
             a = np.asarray(im.convert("L")) > 127
+        if ref_mask not in boxes:
+            with Image.open(out / "assets" / ref_mask) as im:
+                boxes[ref_mask] = viewport(np.asarray(im.convert("L")) > 127)
         controls = {k: output(args.run, t, plan, model, k) for k in ("literal", "no-ago")}
         rows.append(
             dict(
@@ -101,6 +126,8 @@ def build(args, summary=None):
                 ref="assets/" + ref,
                 refMask="assets/" + ref_mask,
                 full=image,
+                crop=viewport(a),
+                refCrop=boxes[ref_mask],
                 area=round(100 * float(a.mean()), 3),
                 tokens=rec["dae_tokens"],
                 prompt=rec["text"][2],
