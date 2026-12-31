@@ -100,6 +100,25 @@ def replay_metrics(root, p):
     return by_label
 
 
+def write_pages(root):
+    dest = root / "review"
+    listed = pairs()
+    roster = {p: listed[p] for p in products(root)}
+    target = COUNT * sum(map(len, roster.values()))
+    for template, name in (
+        ("pair_gallery.html", "index.html"),
+        ("pair_overview.html", "overview.html"),
+    ):
+        page = page_template(template).replace("TARGET_PAIRS", str(target))
+        page = page.replace("/*PRODUCTS*/{}", json.dumps(roster))
+        if (dest / "status.html").is_file():
+            page = page.replace("<!-- status link -->", '<a href="status.html">实验进度</a>')
+        if (dest / "results.html").is_file():
+            page = page.replace("<!-- report link -->", '<a href="results.html">查看评测结果</a>')
+        with atomic(dest / name) as f:
+            f.write_text(page, encoding="utf8")
+
+
 def publish(root, mvtec, workers):
     dest = root / "review"
     doc = {}
@@ -138,15 +157,7 @@ def publish(root, mvtec, workers):
                 print(p, d, len(rows), flush=True)
     require(n, "There are no paired results yet")
     write_data(dest / "pairs.js", "pairs", doc)
-    page = page_template("pair_gallery.html")
-    target = COUNT * sum(len(pairs()[p]) for p in products(root))
-    page = page.replace("TARGET_PAIRS", str(target))
-    if (dest / "status.html").is_file():
-        page = page.replace("<!-- status link -->", '<a href="status.html">实验进度</a>')
-    if (dest / "results.html").is_file():
-        page = page.replace("<!-- report link -->", '<a href="results.html">查看评测结果</a>')
-    with atomic(dest / "index.html") as f:
-        f.write_text(page, encoding="utf8")
+    write_pages(root)
     print(dest / "index.html", n, flush=True)
 
 

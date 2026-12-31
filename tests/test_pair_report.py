@@ -35,7 +35,7 @@ class PairedScores(unittest.TestCase):
         self.assertEqual(pair_report.aggregate(filtered, "top1", scope=multi)["ad"]["sd"], 1)
         with self.assertRaises(ValueError):
             pair_report.aggregate(filtered, "top1", scope=data)
-        for template in ("pair_gallery.html", "pair_results.html"):
+        for template in ("pair_gallery.html", "pair_results.html", "pair_overview.html"):
             page = page_template(template)
             self.assertNotIn("/*LABELS*/", page)
             self.assertIn("squeezed_teeth", page)
@@ -93,6 +93,23 @@ class PairedScores(unittest.TestCase):
     def test_seed_set_not_just_seed_count(self):
         with self.assertRaises(ValueError):
             pair_report.comparison({0: 1, 1: 2, 7: 3}, {0: 1, 1: 2, 42: 3})
+
+    def test_overview_has_the_same_verified_scope_as_the_full_viewer(self):
+        from repro.data import pairs
+        from repro.pair_gallery import write_pages
+
+        with TemporaryDirectory() as path:
+            root = Path(path)
+            (root / "review").mkdir()
+            for scope, n in [(("bottle", "grid"), 4000), (tuple(pairs()), 36500)]:
+                with patch("repro.pair_gallery.products", return_value=scope):
+                    write_pages(root)
+                detail = (root / "review/index.html").read_text()
+                overview = (root / "review/overview.html").read_text()
+                self.assertIn(str(n), detail)
+                self.assertIn('href="overview.html"', detail)
+                self.assertNotIn("/*PRODUCTS*/", overview)
+                self.assertEqual('"toothbrush": [' in overview, n == 36500)
 
     def test_anchor_gallery_requires_both_unchanged_branches(self):
         from repro.pair_gallery import replay_metrics

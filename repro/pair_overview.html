@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>O2MAG · MVTec AD 缺陷图总览</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7f7;color:#182f39;font:15px/1.55 system-ui,"Noto Sans CJK SC",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1490px;margin:auto;padding:20px 36px 48px}h1,h2,h3,p,figure{margin:0}h1{font-size:25px;letter-spacing:.01em}h2{font-size:19px}h3{font-size:16px}header,nav,.line,.tools,section>div:first-child,label{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.line,.tools{justify-content:space-between}header{padding:8px 0 16px}a{color:#135999;text-underline-offset:3px}nav{font-size:14px}
+.tools{padding:12px 0;position:sticky;top:0;z-index:2;background:#f5f7f7;border-top:1px solid #cedadd;border-bottom:1px solid #cedadd}
+button,select,input{font:inherit;color:inherit;background:white;border-radius:4px;border:1px solid #a4b7bd;padding:5px 9px;min-height:36px;accent-color:#006e5c}
+button,select,label{cursor:pointer}button:hover:enabled{background:#e5eff1}button:disabled{opacity:.4}label,.line{gap:7px}input[type=checkbox]{margin:0;width:16px;height:16px;min-height:0}#slot{width:82px}
+small,.note,figcaption{color:#48626c;font-size:13px}.note{margin:9px 0 14px}#coverage{font-weight:560;color:#136e5d}
+section{padding:12px 0 24px;border-bottom:1px solid #cbd9dc}.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+article{min-width:0}article a{text-decoration:none;display:block;color:inherit}article a:hover h3{text-decoration:underline;color:#135999}
+.head{margin:12px 0 7px}h3 small{margin-left:7px;font-weight:400}article .head>small{color:#135999}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}figure{display:flex;flex-direction:column;gap:5px}figcaption{display:flex;justify-content:flex-start;align-items:center;gap:9px;flex-wrap:wrap}figcaption b{font-weight:600;color:#1556a0}.qwen b{color:#006e5c}
+.frame{position:relative;width:100%;aspect-ratio:1;display:block;overflow:hidden;background:#e5ebec;border:1px solid #ccd9db;border-radius:3px}
+.frame img{position:absolute;top:0;left:0;width:100%}.crop .frame img{left:var(--x);top:var(--y);width:var(--w)}.mask,.base{display:none}
+.mask{opacity:.64;filter:url(#red)}.overlay .mask,.normal .base{display:block}.empty{border:1px dashed #bdcccf;border-radius:3px;color:#4e646c;padding:19px 15px}
+@media(max-width:920px){main{padding:14px 18px}.cards{grid-template-columns:1fr;gap:8px}.tools{gap:9px}h1{font-size:21px}}
+@media(max-width:590px){main{padding:8px 12px}.line{gap:5px}.tools{font-size:13px}select,button,input[type=number]{padding:4px 6px;min-height:30px}figcaption{font-size:11px}.head>small{font-size:12px}.head{align-items:baseline}.pair{gap:9px}select{max-width:132px}#slot{width:61px}nav{gap:9px}h3{font-size:15px}h3 small{font-size:12px}}
+</style>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<filter id="red" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0 0 0 0 1 0 0 0 0 .32 0 0 0 0 .1 1 0 0 0 0"/></filter>
+</defs></svg>
+<main>
+<header><div><h1>O2MAG · MVTec AD 缺陷图总览</h1><div id="coverage"></div></div>
+<nav><a href="index.html">逐对检查</a><!-- status link --><!-- report link --></nav></header>
+<div class="tools">
+<div class="line"><label>产品<select id="product"><option value="all">全部产品</option></select></label>
+<button id="back" aria-label="上一个编号">−</button><label>编号<input type="number" id="slot" min="0" max="499" step="1" value="0"></label><button id="next" aria-label="下一个编号">＋</button>
+<button id="first">回到 000</button></div>
+<div class="line"><label><input type="checkbox" id="mask">叠加目标掩膜</label><label><input type="checkbox" id="zoom">放大局部</label><label><input type="checkbox" id="base">显示正常底图</label></div>
+</div>
+<p class="note">每种缺陷取相同编号，默认展示 000 号。左右两张均由 O2MAG 编辑，底图和随机种子相同，目标掩膜来源分别为 AnomalyDiffusion 和共享 Qwen EMA 50N。局部按各自掩膜的最大连通区域放大。点击图对可检查匹配到的真实参考和 64 × 64 融合网格。</p>
+<div id="products"></div>
+</main>
+<script src="pairs.js"></script>
+<script>
+const $=id=>document.getElementById(id),db=window.pairs,roster=/*PRODUCTS*/{},labels=/*LABELS*/{};
+const title=p=>p.replaceAll("_"," ").replace(/\b[a-z]/g,s=>s.toUpperCase());
+const pad=(n,k=3)=>String(n).padStart(k,"0");
+const total=Object.values(roster).flat().length;
+const [active,id]=location.hash.slice(1).split("/");
+for(const p of Object.keys(roster))$("product").add(new Option(title(p),p));
+$("product").value=Object.hasOwn(roster,active)?active:"all";
+function panel(key,row,a){
+ const cell=row[a],[x,y,w]=cell.box,p=key.split("/")[0],id=pad(row.i);
+ const name=a==="ad"?"AD":"Qwen EMA 50N";
+ const img=(url,cls,alt)=>'<img loading="lazy" decoding="async" class="'+cls+'" alt="'+alt+'" src="'+url+'">';
+ const src="../generated/"+key+"/"+pad(row.i,4)+"/"+a+".png";
+ return '<figure class="'+a+'"><div class="frame" style="--x:'+(-100*x/w)+'%;--y:'+(-100*y/w)+'%;--w:'+(100/w)+'%">'
+ +img(src,"rgb",key+" "+name)+img("../normal512/"+p+"/"+id+".png","base","正常底图")+img("../binary/"+a+"/"+key+"/"+id+".png","mask","目标掩膜")+'</div>'
+ +'<figcaption><b>'+name+'</b><span>面积 '+(100*cell.area/65536).toFixed(2)+'%</span></figcaption></figure>';
+}
+function show(slot){
+ const i=Math.max(0,Math.min(499,Math.round(Number(slot)||0))),chosen=$("product").value;
+ $("slot").value=i;$("back").disabled=i===0;$("next").disabled=i===499;
+ let shown=0,n=0,html="";
+ for(const [p,ds] of Object.entries(roster)){
+  if(chosen!=="all"&&chosen!==p)continue;
+  const list=ds.map(d=>{
+   n++;
+   const key=p+"/"+d,rows=db[key]||[],r=rows.find(v=>v.i===i);
+   const heading='<h3>'+labels[d]+'<small>'+d+'</small></h3>';
+   if(!r)return '<article><div class="head line">'+heading+'</div><p class="empty">当前图库未收录 '+pad(i)+' 号。已收录 '+rows.length+' 对。</p></article>';
+   shown++;
+   return '<article><a href="index.html#'+key+'/'+i+'"><div class="head line">'+heading+'<small>逐对检查 ↗</small></div><div class="pair">'+panel(key,r,"ad")+panel(key,r,"qwen")+'</div></a></article>';
+  });
+  html+='<section><div><h2>'+title(p)+'</h2><small>'+ds.length+' 种缺陷</small></div><div class="cards">'+list.join("")+'</div></section>';
+ }
+ $("products").innerHTML=html;
+ $("coverage").textContent="第 "+pad(i)+" 号　·　当前 "+shown+" / "+n+" 种缺陷可查看　·　全库 "+total+" 种";
+ history.replaceState(null,"","#"+chosen+"/"+i);
+}
+$("product").onchange=()=>show($("slot").value);
+$("slot").onchange=()=>show($("slot").value);
+$("back").onclick=()=>show(+$("slot").value-1);
+$("next").onclick=()=>show(+$("slot").value+1);
+$("first").onclick=()=>show(0);
+for(const [k,cls] of [["mask","overlay"],["zoom","crop"],["base","normal"]])
+ $(k).onchange=()=>$("products").classList.toggle(cls,$(k).checked);
+show(id);
+</script></html>
