@@ -113,30 +113,65 @@ class Worker:
         require(valid(path, cfg, self.model), f"Missing or stale {path}")
         return torch.load(path, map_location="cpu", weights_only=True)["embed"], sha(path), cfg
 
-    def draw(self, p, d, i, arm, t):
+    def draw_pair(self, p, d, i, doc):
+        # A complete pair is one scheduling unit. If interrupted between saves,
+        # re-evaluate that same batch shape, verifying the existing side first.
+        rows = [doc[a]["rows"][i] for a in ARMS]
+        base = self.args.run / "normal" / p / f"{i:03d}.png"
+        todo = []
+        items = []
+        for a, t in zip(ARMS, rows, strict=True):
+            embedding, vector, cfg = self.embedding(p, d, t["ref"])
+            if not valid_draw(self.args.run, p, d, i, a, t, vector):
+                todo.append(a)
+            else:
+                stamp = read(outputs(self.args.run, p, d, i, a)[1])
+                require(stamp.get("engine", "native") == self.args.engine, "Cannot mix render engines")
+            require(cfg["photo"] == t["photo"] and cfg["mask"] == t["gt"], "Unexpected reference")
+            masks = self.args.mvtec / p / "ground_truth" / d / (t["ref"] + "_mask.png")
+            ref = self.args.mvtec / p / "test" / d / (t["ref"] + ".png")
+            checks = dict(ref=t["photo"], ref_mask=t["gt"], base=t["base"], mask=t["sha"])
+            items.append((p, d, ref, base, masks, self.args.run / t["mask"], embedding, checks))
+        if not todo:
+            return 0
+        if self.engine is None:
+            if self.args.engine == "native":
+                self.engine = self.native.Renderer(self.args.model, "cuda:0")
+            else:
+                from repro.paired_fast import FastRenderer
+
+                self.engine = FastRenderer(
+                    self.native, self.args.model, self.args.engine.split("-")[-1]
+                )
+        fix_seed(rows[0]["seed"])
+        start = time.monotonic()
+        if self.args.engine == "native":
+            for a, t, item in zip(ARMS, rows, items, strict=True):
+                if a in todo:
+                    fix_seed(t["seed"])
+                    start = time.monotonic()
+                    y, extra = self.engine.draw(*item, literal=True)
+                    self.store(p, d, i, a, t, base, y, extra, time.monotonic() - start)
+        else:
+            result = self.engine.batch(items)
+            seconds = (time.monotonic() - start) / len(ARMS)
+            for a, t, (y, extra) in zip(ARMS, rows, result, strict=True):
+                if a in todo:
+                    self.store(p, d, i, a, t, base, y, extra, seconds)
+        return len(todo)
+
+    def store(self, p, d, i, arm, t, base, y, extra, seconds):
         import torch
         from PIL import Image
         import numpy as np
 
         r = self.args.run
         image, receipt = outputs(r, p, d, i, arm)
-        embedding, vector, cfg = self.embedding(p, d, t["ref"])
-        if valid_draw(r, p, d, i, arm, t, vector):
-            return False
-        if self.engine is None:
-            self.engine = self.native.Renderer(self.args.model, "cuda:0")
-        require(cfg["photo"] == t["photo"] and cfg["mask"] == t["gt"], "Unexpected reference")
-        base = r / "normal" / p / f"{i:03d}.png"
+        _, vector, _ = self.embedding(p, d, t["ref"])
         mask = r / t["mask"]
-        inputs = dict(ref=t["photo"], ref_mask=t["gt"], base=t["base"], mask=t["sha"])
-        start = time.monotonic()
-        fix_seed(t["seed"])
-        ref = self.args.mvtec / p / "test" / d / (t["ref"] + ".png")
-        gt = self.args.mvtec / p / "ground_truth" / d / (t["ref"] + "_mask.png")
         binary = self.native.load_mask_binary(mask, "cpu")
         count = int(torch.nn.functional.interpolate(binary[None, None], (64, 64)).sum())
         require(count == t["area64"] and count > 0, mask)
-        y, extra = self.engine.draw(p, d, ref, base, gt, mask, embedding, inputs, literal=True)
         with atomic(image) as tmp:
             self.native.save_output_image(y, tmp)
         with Image.open(image) as im:
@@ -175,7 +210,7 @@ class Worker:
                 adapter=sha(__file__),
                 diagnostic=diagnostic,
                 peak_mib=torch.cuda.max_memory_allocated() // 2**20,
-                seconds=time.monotonic() - start,
+                seconds=seconds,
                 **extra,
             ),
         )
@@ -186,7 +221,7 @@ class Worker:
             d,
             i,
             arm,
-            round(time.monotonic() - start, 2),
+            round(seconds, 2),
             flush=True,
         )
         return True
@@ -206,6 +241,10 @@ class Worker:
             names = args.defects or sorted(
                 x.name for x in (args.run / "plans" / p).iterdir() if x.is_dir()
             )
+            if not args.defects:
+                from repro.data import pairs
+
+                require(names == sorted(pairs()[p]), f"Incomplete plan for {p}")
             group = {d: lock_inputs(args.run, p, d) for d in names}
             # One lock covers both arms and all available defects for the same normal.
             for i in range(args.start, args.end):
@@ -228,8 +267,7 @@ class Worker:
                             for a in ARMS
                         ):
                             continue
-                        for a in ARMS:
-                            n += self.draw(p, d, i, a, doc[a]["rows"][i])
+                        n += self.draw_pair(p, d, i, doc)
                         if args.limit and n >= args.limit:
                             print("limit", n, flush=True)
                             return
@@ -246,6 +284,7 @@ def main():
     for k in ("upstream", "run", "mvtec", "model"):
         parser.add_argument("--" + k, type=Path, required=True)
     parser.add_argument("--host", required=True)
+    parser.add_argument("--engine", choices=("native", "sdpa-fp16", "sdpa-fp32"), default="native")
     parser.add_argument("--products", nargs="+", default=["bottle", "grid"])
     parser.add_argument("--defects", nargs="+")
     parser.add_argument("--start", type=int, default=0)

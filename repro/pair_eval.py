@@ -14,7 +14,7 @@ import numpy as np
 
 from repro.author import COMMIT, link, snapshot
 from repro.common import ROOT, dump, fix_seed, ident, read, require, setup, sha
-from repro.data import split
+from repro.data import pairs, split
 from repro.pair_audit import checked, once
 from repro.pair_inputs import COUNT, ARMS
 from repro.pair_render import outputs
@@ -450,7 +450,7 @@ def main():
     subs = parser.add_subparsers(dest="stage", required=True)
     pkg = subs.add_parser("pack")
     pkg.add_argument("--run", type=Path, required=True)
-    pkg.add_argument("--product", choices=("bottle", "grid"), required=True)
+    pkg.add_argument("--product", choices=tuple(pairs()), required=True)
     pkg.add_argument("--kit", type=Path, required=True)
     fit = subs.add_parser("run")
     for k in ("kit", "out", "upstream", "mvtec"):

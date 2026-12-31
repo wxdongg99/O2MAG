@@ -93,7 +93,13 @@ def replay(args):
                 print("Native replay", p, d, i, a, sha(image), flush=True)
 
 
-def compare(root, products, i):
+def within_tolerance(row):
+    # RGB byte units. Keep a separate local guard so tiny defects cannot
+    # hide a drift behind near-identical background pixels.
+    return row["mae"] <= 0.5 and row["inside"] <= 3.0 and row["p99"] <= 3
+
+
+def compare(root, products, i, allow_roundoff=False):
     results = []
     for p in products:
         for folder in sorted((root / "plans" / p).iterdir()):
@@ -110,7 +116,17 @@ def compare(root, products, i):
                 require(all(native[k] == run[k] for k in ("sd", "original", "gpu", "torch")), rec)
                 with Image.open(f) as x, Image.open(out) as y:
                     delta = np.abs(np.asarray(x, dtype=np.int16) - np.asarray(y, dtype=np.int16))
+                from repro.diagnostics import binary
+
+                mask = binary(root / t["mask"], 512)
+                require(0 < mask.sum() < mask.size, "Invalid comparison mask")
                 row = dict(
+                    engine=run.get("engine", "native"),
+                    inside=float(delta[mask].mean()),
+                    outside=float(delta[~mask].mean()),
+                    p99=float(np.percentile(delta, 99)),
+                    pixel_sha=run["image"],
+                    native_sha=native["image"],
                     product=p,
                     defect=d,
                     index=i,
@@ -123,7 +139,12 @@ def compare(root, products, i):
                 results.append(row)
     dump(root / "qa" / f"replay-{'-'.join(products)}-{i:04d}.json", results)
     require(
-        all(not r["max_abs"] for r in results),
+        results
+        and all(
+            (not r["max_abs"])
+            or (allow_roundoff and r["engine"] in ("sdpa-fp16", "sdpa-fp32") and within_tolerance(r))
+            for r in results
+        ),
         "Investigate replay differences before reporting equivalence",
     )
     return results
@@ -138,10 +159,11 @@ if __name__ == "__main__":
     parser.add_argument("--products", nargs="+", default=["bottle", "grid"])
     for key in ("upstream", "mvtec", "model"):
         parser.add_argument("--" + key, type=Path)
+    parser.add_argument("--allow-roundoff", action="store_true")
     opts = parser.parse_args()
     require(0 <= opts.index < COUNT, "Invalid slot")
     if opts.stage == "draw":
         require(opts.upstream and opts.mvtec and opts.model, "Pass --upstream, --mvtec, --model")
         replay(opts)
     else:
-        compare(opts.run, opts.products, opts.index)
+        compare(opts.run, opts.products, opts.index, opts.allow_roundoff)

@@ -43,6 +43,35 @@ def classify_mask(mask):
     return "pass"
 
 
+def refill_rows(folder, p, d, mvtec, prefix=""):
+    receipt = read(folder / "results.json")
+    if (folder / "training.json").exists():
+        require(
+            sha(folder / "training.json") == receipt["training"]
+            and sha(folder / "embeddings.pt") == receipt["sha"],
+            folder,
+        )
+        doc = read(folder / "training.json")
+        require(doc["product"] == p and doc["defect"] == d and doc["steps"] == 30001, folder)
+        gt = mvtec / p / "ground_truth" / d
+        originals = sorted(gt.glob("*_mask.png"))
+        require(doc["support"] == {f.name: sha(f) for f in originals[: len(originals) // 3]}, folder)
+    for row in receipt["rows"]:
+        image = folder / row["name"]
+        require(sha(image) == row["sha"], image)
+        yield (
+            None,
+            image.read_bytes(),
+            dict(
+                source="anomalydiffusion-refill",
+                path=prefix + row["name"],
+                seed=receipt["seed"],
+                weights=receipt["sha"],
+                code=receipt["source"],
+            ),
+        )
+
+
 def ad_inputs(args, p, d):
     with ZipFile(args.ad_archive) as bank:
         prefix = f"generated_mask/{p}/{d}/"
@@ -54,27 +83,62 @@ def ad_inputs(args, p, d):
             and Path(f).stem.isdigit()
             and f.count("/") == 3
         ]
-        require(files, f"Missing archive group {p}/{d}")
+        local = getattr(args, "ad_local", None)
+        require(files or local is not None, f"Missing archive group {p}/{d}")
         for name in sorted(files, key=lambda n: int(Path(n).stem)):
             i = int(Path(name).stem)
             yield i, bank.read(name), dict(source="anomalydiffusion-archive", path=name)
-    folder = args.extra / p / d
-    if (folder / "results.json").is_file():
-        receipt = read(folder / "results.json")
-        for row in receipt["rows"]:
-            image = folder / row["name"]
-            require(sha(image) == row["sha"], image)
+    # Retain the old AnomalyDiffusion archive where possible. For products
+    # absent from the ZIP, use the local 256px bank in its indexed order.
+    if local is not None and (not files or p == "capsule"):
+        for f in sorted((local / p / d).glob("*.jpg"), key=lambda f: int(f.stem)):
             yield (
-                None,
-                image.read_bytes(),
-                dict(
-                    source="anomalydiffusion-refill",
-                    path=row["name"],
-                    seed=receipt["seed"],
-                    weights=receipt["sha"],
-                    code=receipt["source"],
-                ),
+                int(f.stem) if not files else None,
+                f.read_bytes(),
+                dict(source="anomalydiffusion-local", path=f"{p}/{d}/{f.name}"),
             )
+    directory = args.extra / p / d
+    if (directory / "results.json").is_file():
+        yield from refill_rows(directory, p, d, args.mvtec)
+        for sub in sorted(directory.glob("reserve-*")):
+            if (sub / "results.json").is_file():
+                yield from refill_rows(sub, p, d, args.mvtec, prefix=sub.name + "/")
+
+    # The release also contains real full-resolution annotations. Never
+    # consume these. Only accept 256px candidates, checked against real masks.
+    release = getattr(args, "ad_public", None)
+    if release and (p, d) in PUBLIC_REFILLS:
+        for f in sorted((release / p / d).glob("*.jpg"), key=lambda f: int(f.stem)):
+            with Image.open(f) as im:
+                if im.size != (256, 256):
+                    continue
+            yield None, f.read_bytes(), dict(source="o2mag-256-reserve", path=f"{p}/{d}/{f.name}")
+
+
+PUBLIC_REFILLS = {
+    ("metal_nut", "color"),
+    ("pill", "color"),
+    ("pill", "pill_type"),
+    ("screw", "thread_side"),
+    ("tile", "rough"),
+    ("transistor", "misplaced"),
+    ("toothbrush", "defective"),
+    ("wood", "hole"),
+    ("wood", "liquid"),
+    ("wood", "scratch"),
+    ("zipper", "fabric_border"),
+}
+
+
+def reject_annotations(mvtec, p, d):
+    # Exclusion only. No annotation is passed to generation or ranked against
+    # candidates. Exclude nearest-neighbour copies in the comparison grid.
+    result = set()
+    for f in (mvtec / p / "ground_truth" / d).glob("*_mask.png"):
+        with Image.open(f) as im:
+            mask = np.asarray(im.convert("L").resize((256, 256), Image.Resampling.NEAREST)) > 127
+        result.add(sha256(np.packbits(mask)).hexdigest())
+    return result
 
 
 def check_support(meta, p, roster, mvtec):
@@ -87,11 +151,12 @@ def check_support(meta, p, roster, mvtec):
             require(row["role"] == "support" and row["sha"] == sha(mvtec / row["file"]), label)
 
 
-def grid_inputs(args, key, seed, roster):
-    folder = args.grid_models / "grid" / str(seed)
+def archived_inputs(args, key, seed, roster):
+    product = key.split("/")[0]
+    folder = args.grid_models / product / str(seed)
     route = read(folder / "lora/routes.json")
     panel = folder / "inputs/manifest.json"
-    check_support(read(panel), "grid", roster, args.mvtec)
+    check_support(read(panel), product, roster, args.mvtec)
     weight = sha(folder / "lora/pytorch_lora_weights.safetensors")
     require(
         route["manifest"] == sha(panel)
@@ -138,12 +203,16 @@ def grid_inputs(args, key, seed, roster):
 
 def generated_inputs(args, key, seed, roster):
     product = key.split("/")[0]
+    base = args.qwen if product in ("grid", "bottle") else args.qwen / product
     if product == "bottle":
         panel = args.qwen / "bottle/manifest.json"
         route = args.qwen / str(seed) / "lora"
+    elif (args.grid_models / product / str(seed) / "lora/routes.json").exists():
+        panel = args.grid_models / product / str(seed) / "inputs/manifest.json"
+        route = args.grid_models / product / str(seed) / "lora"
     else:
-        panel = args.grid_models / "grid" / str(seed) / "inputs/manifest.json"
-        route = args.grid_models / "grid" / str(seed) / "lora"
+        panel = base / "panel/manifest.json"
+        route = base / str(seed) / "lora"
     wt = read(route / "routes.json")
     check_support(read(panel), product, roster, args.mvtec)
     weight = sha(route / "pytorch_lora_weights.safetensors")
@@ -154,7 +223,7 @@ def generated_inputs(args, key, seed, roster):
         and wt["policy"]["decay"] == 0.99,
         route,
     )
-    for folder in sorted((args.qwen / str(seed)).glob("render*")):
+    for folder in sorted((base / str(seed)).glob("render*")):
         if not (folder / "result.json").exists():
             continue
         result = read(folder / "result.json")
@@ -230,7 +299,7 @@ def prepare_masks(args, p, d, arm, roster):
     dest = args.run / "masks" / arm / p / d
     if (dest / "index.json").is_file():
         return read(dest / "index.json")
-    seen = set()
+    seen = reject_annotations(args.mvtec, p, d) if getattr(args, "ad_local", None) else set()
     if arm == "ad":
         selected, rejects = choose(ad_inputs(args, p, d), COUNT, seen)
     else:
@@ -240,8 +309,8 @@ def prepare_masks(args, p, d, arm, roster):
         rejects = {}
         for lane, seed in enumerate(GENERATORS):
             candidates = generated_inputs(args, p + "/" + d, seed, roster)
-            if p == "grid":
-                candidates = chain(grid_inputs(args, p + "/" + d, seed, roster), candidates)
+            if (args.grid_models / p / str(seed) / "lora/routes.json").is_file():
+                candidates = chain(archived_inputs(args, p + "/" + d, seed, roster), candidates)
             subset, rejects[str(seed)] = choose(candidates, COUNT // 2, seen)
             selected.update({i * 2 + lane: item for i, item in subset.items()})
     dest.mkdir(parents=True, exist_ok=True)
@@ -378,6 +447,8 @@ def main():
         "qwen",
     ):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--ad-local", type=Path)
+    parser.add_argument("--ad-public", type=Path)
     parser.add_argument("--products", nargs="+", default=["bottle", "grid"])
     parser.add_argument("--arms", nargs="+", choices=ARMS, default=ARMS)
     parser.add_argument("--workers", type=int, default=12)

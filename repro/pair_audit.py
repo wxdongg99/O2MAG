@@ -14,7 +14,7 @@ from repro import pair_render as render
 from repro.ago import model_id, prompts
 from repro.author import COMMIT, link, snapshot
 from repro.common import atomic, dump, ident, read, require, sha
-from repro.data import split, sources
+from repro.data import pairs, split, sources
 from repro.pair_bank import config, path_for, valid
 from repro.pair_inputs import ARMS, COUNT, GENERATORS, classify_mask, decode
 
@@ -126,6 +126,10 @@ def audit_inputs(args, p, sd, api, source):
         normal512=display,
         labels=records,
     )
+    if args.engine != "native":
+        result.update(
+            engine=args.engine, fast_sha=sha(Path(render.__file__).with_name("paired_fast.py"))
+        )
     once(root / "checks" / f"{p}-inputs.json", dict(result, fingerprint=ident(result)))
     print("Verified inputs", p, COUNT * len(records) * len(ARMS), flush=True)
 
@@ -148,6 +152,9 @@ def inspect_one(root, inputs, d, arm, row):
         require(result[key] == row[label], receipt)
     require(result["sd"] == inputs["sd"] and result["adapter"] == inputs["runner"], receipt)
     require(result["text"] == prompts(p, d), receipt)
+    require(result.get("engine", "native") == inputs.get("engine", "native"), receipt)
+    if "fast_sha" in inputs:
+        require(result["fast_sha"] == inputs["fast_sha"] and result["batch"] == 2, receipt)
     require(bool(result["dae_tokens"]) == ("_" not in d), f"Unexpected literal DAE behavior {receipt}")
     diag = result["diagnostic"]
     require(diag["changed"] > 0 and np.isfinite(list(diag.values())).all(), receipt)
@@ -252,7 +259,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage", choices=("inputs", "seal"))
     parser.add_argument("--run", type=Path, required=True)
-    parser.add_argument("--products", nargs="+", choices=("bottle", "grid"), default=["bottle", "grid"])
+    parser.add_argument("--products", nargs="+", choices=tuple(pairs()), default=["bottle", "grid"])
+    parser.add_argument("--engine", choices=("native", "sdpa-fp16", "sdpa-fp32"), default="native")
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--seed", type=int, default=2025)
     for k in ("upstream", "model", "mvtec"):
