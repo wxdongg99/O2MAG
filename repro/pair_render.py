@@ -13,6 +13,9 @@ from repro.pair_bank import config, path_for, valid
 from repro.pair_inputs import ARMS, COUNT, seed_for
 
 
+ENGINES = ("native", "sdpa-fp16", "sdpa-fp32", "cache-fp16")
+
+
 def lock_inputs(root, p, d):
     arms = {}
     for a in ARMS:
@@ -137,6 +140,10 @@ class Worker:
         if self.engine is None:
             if self.args.engine == "native":
                 self.engine = self.native.Renderer(self.args.model, "cuda:0")
+            elif self.args.engine == "cache-fp16":
+                from repro.paired_cache import CachedRenderer
+
+                self.engine = CachedRenderer(self.native, self.args.model)
             else:
                 from repro.paired_fast import FastRenderer
 
@@ -284,7 +291,7 @@ def main():
     for k in ("upstream", "run", "mvtec", "model"):
         parser.add_argument("--" + k, type=Path, required=True)
     parser.add_argument("--host", required=True)
-    parser.add_argument("--engine", choices=("native", "sdpa-fp16", "sdpa-fp32"), default="native")
+    parser.add_argument("--engine", choices=ENGINES, default="native")
     parser.add_argument("--products", nargs="+", default=["bottle", "grid"])
     parser.add_argument("--defects", nargs="+")
     parser.add_argument("--start", type=int, default=0)

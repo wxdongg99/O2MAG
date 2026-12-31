@@ -25,17 +25,17 @@ from repro.pair_inputs import (
     seed_for,
 )
 from repro.pair_render import lock_inputs
-from repro.data import split
+from repro.data import split, pairs
 
 
-def normals(work, root):
+def normals(work, root, *, all_products=False):
     """After author augment. Keep the original full-resolution PNGs, including their exact names."""
     snapshot(work)
     src = (root if (root / "aug/data_agument").is_dir() else work) / "aug/data_agument"
     archived = work / "normal-sha256.json"
     old = read(archived) if archived.exists() else None
     files = {}
-    for p in products(root):
+    for p in pairs() if all_products else products(root):
         require(
             sorted(x.name for x in (src / p).glob("*.png")) == [f"{i:03d}.png" for i in range(1000)], p
         )
@@ -145,13 +145,20 @@ if __name__ == "__main__":
     ap.add_argument("--run", type=Path, required=True)
     ap.add_argument("--upstream", type=Path, required=True)
     ap.add_argument("--verify", action="store_true")
+    ap.add_argument(
+        "--all-products",
+        action="store_true",
+        help="Prepare full normal inputs before attaching a pilot",
+    )
     keys = ("mvtec", "ad-archive", "extra", "grid-models", "grid-trials", "qwen")
     for name in keys:
         ap.add_argument("--" + name, type=Path)
     ap.add_argument("--ad-local", type=Path)
     ap.add_argument("--ad-public", type=Path)
     opt = ap.parse_args()
-    normals(opt.upstream, opt.run)
+    if opt.all_products and opt.verify:
+        require(products(opt.run) != PILOT, "Attach the pilot before verifying a full run")
+    normals(opt.upstream, opt.run, all_products=opt.all_products)
     if opt.verify:
         require(
             all(getattr(opt, k.replace("-", "_")) for k in keys),

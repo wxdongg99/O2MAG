@@ -108,16 +108,16 @@ def gates(src, tgt, eq):
 class Graph:
     """Capture one U-Net call, not a whole denoising trajectory."""
 
-    def __init__(self, call, inputs):
+    def __init__(self, call, inputs, *, stream=None, pool=None):
         self.inputs = [x.contiguous().clone() for x in inputs]
-        stream = torch.cuda.Stream()
+        stream = stream if stream is not None else torch.cuda.Stream()
         stream.wait_stream(torch.cuda.current_stream())
         with torch.cuda.stream(stream):
             for _ in range(2):
                 call(*self.inputs)
         torch.cuda.current_stream().wait_stream(stream)
         self.graph = torch.cuda.CUDAGraph()
-        with torch.cuda.graph(self.graph, stream=stream):
+        with torch.cuda.graph(self.graph, stream=stream, pool=pool):
             self.y = call(*self.inputs)
 
     def __call__(self, *args):

@@ -14,7 +14,7 @@ from repro.common import dump, fix_seed, ident, read, require, setup, sha
 from repro.data import split
 from repro.pair_bank import config, path_for, valid
 from repro.pair_inputs import ARMS, COUNT
-from repro.pair_render import lock_inputs, outputs, valid_draw
+from repro.pair_render import ENGINES, lock_inputs, outputs, valid_draw
 
 
 def replay(args):
@@ -142,7 +142,7 @@ def compare(root, products, i, allow_roundoff=False):
         results
         and all(
             (not r["max_abs"])
-            or (allow_roundoff and r["engine"] in ("sdpa-fp16", "sdpa-fp32") and within_tolerance(r))
+            or (allow_roundoff and r["engine"] in set(ENGINES) - {"native"} and within_tolerance(r))
             for r in results
         ),
         "Investigate replay differences before reporting equivalence",

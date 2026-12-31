@@ -5,6 +5,7 @@ from pathlib import Path
 from repro.pair_audit import checked, once
 from repro.author import COMMIT, link
 from repro.data import pairs
+from repro.pair_inputs import COUNT
 from repro.common import ident, read, require, sha
 
 PILOT = ("bottle", "grid")
@@ -33,6 +34,10 @@ def attach(root, previous):
     root.mkdir(parents=True, exist_ok=True)
     require(products(previous) == PILOT, "Expected the previous Bottle/Grid study")
     normals = read(root / "normal.json")
+    require(
+        set(normals) == {f"{p}/{i:03d}.png" for p in pairs() for i in range(COUNT)},
+        "First run paired sources --all-products in a fresh directory",
+    )
     old = read(previous / "normal.json")
     require(all(normals[k] == v for k, v in old.items()), "Prior normal manifest differs")
     body = dict(products=list(pairs()), prior={}, source=COMMIT)
