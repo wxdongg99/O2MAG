@@ -34,6 +34,9 @@ input[type=checkbox]{width:16px;height:16px;margin:0}#state{line-height:1.55}
 details>p{max-width:1110px;margin:8px 0}
 @media(max-width:1110px){main{padding:18px}.row{grid-template-columns:repeat(5,minmax(0,1fr));gap:9px}.stat{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:10px}#nav{min-width:min(100%,325px)}.stat small{margin-right:8px}}
 @media(max-width:690px){main{padding:12px}.row{grid-template-columns:repeat(2,minmax(0,1fr))}.row figure:last-child{grid-column:1/-1;max-width:390px}.box{max-width:500px}.tools{gap:8px}.tools>label{width:100%;justify-content:space-between}#nav{flex-basis:100%}#idx{min-width:45px}h1{font-size:21px}button,select{padding:6px}.stat h2{width:100%}#id{width:72px}.tools select{max-width:75%}}
+#compareLabel[hidden],#errors[hidden]{display:none}
+#errors{margin:0 0 12px;padding:10px 12px;background:#e6eff2;border-radius:4px;font-variant-numeric:tabular-nums;font-size:13px;color:#234854}
+#errors b{font-weight:600;margin-right:10px;display:inline-block}
 </style>
 <svg aria-hidden="true" width="0" height="0" style="position:absolute">
 <defs><filter id="paint" color-interpolation-filters="sRGB">
@@ -42,7 +45,7 @@ details>p{max-width:1110px;margin:8px 0}
 <main>
 <header>
 <div><h1>O2MAG · 配对生图检查</h1><p class="sub">MVTec AD　/　同一正常底图、编辑种子和参考池　/　仅更换目标掩膜来源</p></div>
-<nav><span class="pill" id="progress"></span><!-- report link --></nav>
+<nav><span class="pill" id="progress"></span><!-- status link --><!-- report link --></nav>
 </header>
 <section class="tools" aria-label="选择要对照的样本">
 <label>缺陷<select id="group"></select></label>
@@ -51,10 +54,11 @@ details>p{max-width:1110px;margin:8px 0}
 <label>顺序<select id="order"><option value="id">原始编号</option><option value="ad">AD 内部改动从小到大</option><option value="qwen">Qwen 内部改动从小到大</option><option value="tiny">潜空间掩膜从小到大</option><option value="same">相同参考优先</option></select></label>
 </section>
 <div class="switches"><div id="state" aria-live="polite"></div>
-<div class="flex"><label><input type="checkbox" id="outline">叠加掩膜</label><label><input type="checkbox" id="projection">显示 64×64 融合网格</label><label><input type="checkbox" id="local">放大参考和底图</label></div></div>
+<div class="flex"><label id="compareLabel" hidden><input type="checkbox" id="compare">并排核对原版</label><label><input type="checkbox" id="outline">叠加掩膜</label><label><input type="checkbox" id="projection">显示 64×64 融合网格</label><label><input type="checkbox" id="local">放大参考和底图</label></div></div>
+<div id="errors" hidden></div>
 <section id="grid" aria-label="AnomalyDiffusion 和共享 EMA 50N 的配对生图"></section>
 <section class="hint">
-<p>点击图像打开原始文件。最后一列显示最大连通区域附近的局部，完整图保留全部细小分支。掩膜叠加只用于检查。</p>
+<p>点击图像打开原始文件。最后一列默认显示最大连通区域附近的局部。已复核的 000 号可勾选“并排核对原版”，在生成图右侧查看同一输入下的作者回放。掩膜叠加只用于检查。</p>
 <details><summary>查看口径与限制</summary>
 <p>两行均按 O2MAG 三分支编辑规则生成。加速版在编辑时使用半精度，固定第 1 对与作者原代码逐张回放。Qwen 仅提供目标掩膜。作者的面积过滤与 SSIM 匹配可随目标而改变参考图。相同编号在两行使用相同底图，且限定在同一真实训练参考池内。</p>
 <p>内部与外部改动均为生成图与最后一次局部融合所用正常潜变量单独解码后的 RGB 平均绝对差，范围 0–255。数值小可能表示改动微弱，不能直接判定缺陷有无。展示底图采用模型输入的双线性缩放，按字节取整，仅用于观察。</p>
@@ -89,6 +93,13 @@ function render(j) {
   $("prev").disabled=pos===0;$("next").disabled=pos===rows.length-1;
   $("state").textContent="#"+pad(i)+"　"+d+"　·　"+engines[row.ad.engine]+"　·　种子 "+row.seed+"　·　"+(row.ad.ref===row.qwen.ref?"两组使用同一参考图":"两组匹配到不同参考图");
   const frame="../normal512/"+p+"/"+pad(i)+".png", local=$("local").checked;
+  $("compareLabel").hidden=!row.replay;
+  const compare=!!row.replay && $("compare").checked;
+  $("errors").hidden=!compare;
+  $("errors").innerHTML=compare?["ad","qwen"].map(a=>{
+    const x=row.replay[a];
+    return `<b>${pretty[a]}</b>全图 ${x.mae.toFixed(4)}　掩膜内 ${x.inside.toFixed(4)}　P99 ${x.p99}　最大通道差 ${x.max_abs}`;
+  }).join("<br>")+"<br>全图和掩膜内为平均绝对误差，单位为 0–255 通道值。":"";
   $("grid").innerHTML=["ad","qwen"].map(a=>{
     const projected=$("projection").checked, t=row[a], box=projected?t.gridBox:t.box;
     const mask=(projected?"latent/":"../binary/")+a+"/"+k+"/"+pad(i)+".png", ref="references/"+k+"/"+t.ref, image="../generated/"+k+"/"+pad(i,4)+"/"+a+".png";
@@ -99,7 +110,7 @@ function render(j) {
       +tile(ref+".png","参考图 "+t.ref+" · SSIM "+t.match.toFixed(3),local?t.refBox:null,ref+"_mask.png")
       +tile(mask,projected?"融合网格 · "+t.latent+" 格":"目标掩膜 · "+t.area.toLocaleString()+" 像素")
       +tile(image,"O2MAG · 512 × 512",null,mask)
-      +tile(image,"编辑局部 · "+(1/box[2]).toFixed(1)+"×",box,mask)+"</article>";
+      +(compare?tile("../replay/"+k+"/0000/"+a+".png","作者原版回放 · 512 × 512",null,mask):tile(image,"编辑局部 · "+(1/box[2]).toFixed(1)+"×",box,mask))+"</article>";
   }).join("");
   history.replaceState(null,"","#"+k+"/"+i);
 }
@@ -112,7 +123,7 @@ $("idx").oninput=e=>render(+e.target.value);$("prev").onclick=()=>render(pos-1);
 $("id").onchange=e=>{const j=rows.findIndex(x=>x.i===+e.target.value);if(j<0){e.target.value=rows[pos].i;$("state").textContent="该编号尚无完整配对，保留当前样本。"}else render(j)};
 $("order").onchange=()=>reset();$("group").onchange=()=>reset(rows[pos]?.i);
 $("outline").onchange=e=>$("grid").classList.toggle("showmask",e.target.checked);
-$("local").onchange=()=>render(pos);
+$("local").onchange=$("compare").onchange=()=>render(pos);
 $("projection").onchange=()=>{
   if($("projection").checked && !$("outline").checked)$("outline").click();
   render(pos);

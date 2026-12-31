@@ -94,6 +94,42 @@ class PairedScores(unittest.TestCase):
         with self.assertRaises(ValueError):
             pair_report.comparison({0: 1, 1: 2, 7: 3}, {0: 1, 1: 2, 42: 3})
 
+    def test_anchor_gallery_requires_both_unchanged_branches(self):
+        from repro.pair_gallery import replay_metrics
+
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            rows = []
+            for arm in pair_eval.ARMS:
+                src = base / "replay/tile/rough/0000" / (arm + ".png")
+                dst = base / "generated/tile/rough/0000" / (arm + ".png")
+                for file in (src, dst):
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    file.write_bytes(file.as_posix().encode())
+                rows.append(
+                    dict(
+                        product="tile",
+                        defect="rough",
+                        index=0,
+                        method=arm,
+                        native_sha=sha(src),
+                        pixel_sha=sha(dst),
+                        inside=0.2,
+                        mae=0.04,
+                        p99=1,
+                        max_abs=3,
+                    )
+                )
+            report = base / "qa/replay-tile-0000.json"
+            dump(report, rows[:1])
+            with self.assertRaises(ValueError):
+                replay_metrics(base, "tile")
+            dump(report, rows)
+            self.assertEqual(replay_metrics(base, "tile")["rough"]["ad"]["mae"], 0.04)
+            src.write_bytes(b"altered")
+            with self.assertRaises(ValueError):
+                replay_metrics(base, "tile")
+
     def test_diagnostic_checker_requires_binding_to_run(self):
         with TemporaryDirectory() as folder:
             base = Path(folder)

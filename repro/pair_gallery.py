@@ -78,6 +78,28 @@ def page_template(name):
     return page.replace("/*LABELS*/{}", json.dumps(labels, ensure_ascii=False))
 
 
+def replay_metrics(root, p):
+    """Only expose native anchors still bound to both of the displayed files."""
+    by_label = {}
+    for stem in (p, "bottle-grid"):
+        report = root / "qa" / f"replay-{stem}-0000.json"
+        if not report.is_file():
+            continue
+        for r in read(report):
+            if r["product"] != p or "inside" not in r:
+                continue
+            d, a = r["defect"], r["method"]
+            require(d in pairs()[p] and a in ARMS and r["index"] == 0, report)
+            native = root / "replay" / p / d / "0000" / (a + ".png")
+            generated, _ = outputs(root, p, d, 0, a)
+            require(sha(native) == r["native_sha"] and sha(generated) == r["pixel_sha"], report)
+            by_label.setdefault(d, {})[a] = {k: r[k] for k in ("mae", "inside", "p99", "max_abs")}
+        if by_label:
+            break
+    require(all(set(t) == set(ARMS) for t in by_label.values()), "Incomplete reference comparison")
+    return by_label
+
+
 def publish(root, mvtec, workers):
     dest = root / "review"
     doc = {}
@@ -91,6 +113,7 @@ def publish(root, mvtec, workers):
             seal = checked(receipt) if receipt.exists() else None
             if seal:
                 require(sha(root / "checks" / f"{p}-inputs.json") == seal["inputs"], receipt)
+            native = replay_metrics(root, p)
             for d, group in info["labels"].items():
                 boxes = {}
                 for ref, record in group["bank"].items():
@@ -107,6 +130,9 @@ def publish(root, mvtec, workers):
                 for row in rows:
                     for a in ARMS:
                         row[a]["refBox"] = boxes[row[a]["ref"]]
+                if d in native:
+                    require(rows and rows[0]["i"] == 0, "Native anchor was not paired")
+                    rows[0]["replay"] = native[d]
                 n += len(rows)
                 doc[f"{p}/{d}"] = rows
                 print(p, d, len(rows), flush=True)
@@ -115,6 +141,8 @@ def publish(root, mvtec, workers):
     page = page_template("pair_gallery.html")
     target = COUNT * sum(len(pairs()[p]) for p in products(root))
     page = page.replace("TARGET_PAIRS", str(target))
+    if (dest / "status.html").is_file():
+        page = page.replace("<!-- status link -->", '<a href="status.html">实验进度</a>')
     if (dest / "results.html").is_file():
         page = page.replace("<!-- report link -->", '<a href="results.html">查看评测结果</a>')
     with atomic(dest / "index.html") as f:
