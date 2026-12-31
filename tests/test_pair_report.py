@@ -15,6 +15,42 @@ from repro.pair_audit import checked
 
 
 class PairedScores(unittest.TestCase):
+    def test_full_roster_and_multiclass_sensitivity(self):
+        from repro.data import pairs
+        from repro.pair_gallery import page_template
+
+        data = pairs()
+        self.assertEqual((len(data), sum(map(len, data.values()))), (15, 73))
+        multi = [p for p in data if len(data[p]) > 1]
+        self.assertEqual(set(data) - set(multi), {"toothbrush"})
+        rows = [
+            dict(product=p, arm=a, seed=s, top1=100.0 if p not in multi else j)
+            for p in data
+            for a in pair_eval.ARMS
+            for j, s in enumerate(pair_eval.SEEDS)
+        ]
+        score = pair_report.aggregate(rows, "top1", scope=data)
+        self.assertAlmostEqual(score["ad"]["mean"], 114 / 15)
+        filtered = [r for r in rows if r["product"] in multi]
+        self.assertEqual(pair_report.aggregate(filtered, "top1", scope=multi)["ad"]["sd"], 1)
+        with self.assertRaises(ValueError):
+            pair_report.aggregate(filtered, "top1", scope=data)
+        for template in ("pair_gallery.html", "pair_results.html"):
+            page = page_template(template)
+            self.assertNotIn("/*LABELS*/", page)
+            self.assertIn("squeezed_teeth", page)
+
+    def test_one_class_classifier_does_not_require_a_nonempty_off_diagonal(self):
+        rows = [
+            dict(product="toothbrush", arm=a, seed=s, total=1, correct=1)
+            for a in pair_eval.ARMS
+            for s in pair_eval.SEEDS
+        ]
+        perfect = dict(votes=["defective"] * 3)
+        samples = [dict(id="toothbrush/test/defective/008.png", ad=perfect, qwen=perfect)]
+        cells = pair_report.confusion_rows(samples, rows, ("toothbrush",))
+        self.assertEqual((len(cells), sum(r["count"] for r in cells)), (6, 6))
+
     def test_product_average_is_paired_before_computing_sd(self):
         rows = [
             dict(product=p, seed=s, arm=a, top1=base + j + delta)

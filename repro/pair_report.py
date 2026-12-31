@@ -15,11 +15,12 @@ from repro.diagnostics import table, binary
 from repro.metrics import classify, pixel_metrics
 from repro.pair_audit import checked
 from repro.pair_eval import SEEDS, TASKS, expected_ids, verify_files, verify_predictions
-from repro.pair_gallery import publish, write_data, projection
+from repro.pair_gallery import page_template, publish, write_data, projection
 from repro.pair_inputs import ARMS, COUNT
 from repro.pair_quality import exhaustive_kid
 from repro.pair_render import lock_inputs, outputs
-from repro.pair_sources import PRODUCTS
+from repro.pair_study import products, PILOT
+from repro.pair_replay import compare
 
 
 def stats(values):
@@ -37,7 +38,7 @@ def comparison(a, b):
     )
 
 
-def aggregate(rows, key, p=None, label=None):
+def aggregate(rows, key, p=None, label=None, scope=PILOT):
     combined = {}
     for arm in ARMS:
         combined[arm] = {}
@@ -51,7 +52,8 @@ def aggregate(rows, key, p=None, label=None):
                 and (label is None or r["label"] == label)
             ]
             require(
-                Counter(r["product"] for r in found) == Counter(PRODUCTS if p is None else (p,)), key
+                Counter(r["product"] for r in found) == Counter(tuple(scope) if p is None else (p,)),
+                key,
             )
             combined[arm][seed] = mean(float(r[key]) for r in found)
     return comparison(combined["ad"], combined["qwen"])
@@ -250,10 +252,10 @@ def export_test(root, mvtec, kit, assays):
     return views
 
 
-def confusion_rows(samples, rows):
+def confusion_rows(samples, rows, scope=PILOT):
     """Count labels for each trained model separately. Exclude normal detector-only cases."""
     output = []
-    for p in PRODUCTS:
+    for p in scope:
         photos = [
             s
             for s in samples
@@ -295,14 +297,19 @@ def summarize(root, mvtec):
     masks = checked(root / "checks/mask-analysis.json")
     providers = checked(root / "checks/candidate-sources.json")
     samples, edit_rows, rows, classes, images, checks = [], [], [], [], {}, {}
-    replay = read(root / "qa/replay-bottle-grid-0000.json")
+    scope = products(root)
+    replay = []
+    for product in scope:
+        replay.extend(compare(root, [product], 0, allow_roundoff=product not in PILOT))
     require(
         {(r["product"] + "/" + r["defect"], r["method"]) for r in replay}
         == {(key, a) for key in masks["labels"] for a in ARMS}
-        and all(r["index"] == 0 and r["max_abs"] == 0 for r in replay),
+        and all(r["index"] == 0 for r in replay),
         "Missing native cross-check",
     )
-    for p in PRODUCTS:
+    require(set(providers["groups"]) == set(masks["labels"]), "Different candidate rosters")
+    table(root / "review/replay-errors.csv", replay)
+    for p in scope:
         inputs = checked(root / "checks" / f"{p}-inputs.json")
         require(masks["inputs"][p] == ident(inputs), p)
         ready = root / "checks" / f"{p}-generated.json"
@@ -329,7 +336,7 @@ def summarize(root, mvtec):
                     checks[folder.relative_to(root).as_posix()] = ident(entry)
                 rows.append(diagnostics(root, kit, p, a, seed, runs, classes, assays))
         samples += export_test(root, mvtec, kit, assays)
-    require(len(rows) == len(PRODUCTS) * len(ARMS) * len(SEEDS), "Incomplete fits")
+    require(len(rows) == len(scope) * len(ARMS) * len(SEEDS), "Incomplete fits")
     require(len(edit_rows) == COUNT * len(ARMS) * len(images), "Missing image statistics")
     require(len(checks) == len(rows) * len(TASKS), "Duplicate fit")
     metrics = (
@@ -348,8 +355,13 @@ def summarize(root, mvtec):
         "final_pro_p",
     )
     summary = {
-        p or "mean": {name: aggregate(rows, name, p) for name in metrics} for p in (*PRODUCTS, None)
+        p or "mean": {name: aggregate(rows, name, p, scope=scope) for name in metrics}
+        for p in (*scope, None)
     }
+    multiclass = tuple(p for p in scope if sum(k.startswith(p + "/") for k in images) > 1)
+    if multiclass and multiclass != scope:
+        without_one = [row for row in rows if row["product"] in multiclass]
+        summary["multiclass"] = {k: aggregate(without_one, k, scope=multiclass) for k in metrics}
     labels = []
     for key, details in images.items():
         p, d = key.split("/")
@@ -392,7 +404,7 @@ def summarize(root, mvtec):
         for j, k in enumerate(SEEDS)
     ]
     table(dest / "holdout.csv", vote_rows)
-    confusion = confusion_rows(samples, rows)
+    confusion = confusion_rows(samples, rows, scope)
     table(dest / "confusion.csv", confusion)
     proof = dict(
         upstream=COMMIT,
@@ -404,6 +416,9 @@ def summarize(root, mvtec):
         pairs=len(edit_rows) // 2,
     )
     return dict(
+        products=list(scope),
+        multiclass=list(multiclass),
+        replay=replay,
         confusion=confusion,
         proof=proof,
         summary=summary,
@@ -419,7 +434,7 @@ def render(root, data):
     dest = root / "review"
     dump(dest / "summary.json", data)
     write_data(dest / "scores.js", "scores", data)
-    template = Path(__file__).with_name("pair_results.html").read_text(encoding="utf8")
+    template = page_template("pair_results.html")
     with atomic(dest / "results.html") as tmp:
         tmp.write_text(template, encoding="utf8")
 

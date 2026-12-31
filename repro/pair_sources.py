@@ -11,7 +11,8 @@ import numpy as np
 
 from repro.author import snapshot
 from repro.common import ident, read, require, sha
-from repro.pair_audit import once
+from repro.pair_audit import checked, once
+from repro.pair_study import products, PILOT
 from repro.pair_inputs import (
     ARMS,
     COUNT,
@@ -26,17 +27,15 @@ from repro.pair_inputs import (
 from repro.pair_render import lock_inputs
 from repro.data import split
 
-PRODUCTS = ("bottle", "grid")
-
 
 def normals(work, root):
     """After author augment. Keep the original full-resolution PNGs, including their exact names."""
     snapshot(work)
-    src = work / "aug/data_agument"
+    src = (root if (root / "aug/data_agument").is_dir() else work) / "aug/data_agument"
     archived = work / "normal-sha256.json"
     old = read(archived) if archived.exists() else None
     files = {}
-    for p in PRODUCTS:
+    for p in products(root):
         require(
             sorted(x.name for x in (src / p).glob("*.png")) == [f"{i:03d}.png" for i in range(1000)], p
         )
@@ -76,6 +75,9 @@ def ad_counts(args, p, d):
 def route(args, p, seed, part):
     base = args.qwen / str(seed) if p == "bottle" else args.grid_models / p / str(seed)
     inputs = args.qwen / "bottle" if p == "bottle" else base / "inputs"
+    if p not in PILOT and not (base / "lora/routes.json").exists():
+        base = args.qwen / p / str(seed)
+        inputs = args.qwen / p / "panel"
     doc = read(base / "lora" / "routes.json")
     manifest = read(inputs / "manifest.json")
     n = len({manifest["rows"][j]["pixels"] for v in manifest["groups"].values() for j in v["support"]})
@@ -99,10 +101,18 @@ def verify(args):
     data = dict(
         ad_zip_sha256=sha(args.ad_archive), normals=sha(root / "normal.json"), routes={}, groups={}
     )
+    current = products(root)
+    if current != PILOT:
+        old = checked(root / "prior/candidate-sources.json")
+        require(old["ad_zip_sha256"] == data["ad_zip_sha256"], "AD archive changed")
+        for key in ("routes", "groups"):
+            data[key].update(old[key])
+        current = tuple(p for p in current if p not in PILOT)
+        require(args.ad_local and args.ad_public, "The full run requires both historical banks")
     with TemporaryDirectory(dir=root) as folder:
         alternate = copy(args)
         alternate.run = Path(folder)
-        for p, roster in split(args.mvtec, PRODUCTS).items():
+        for p, roster in split(args.mvtec, current).items():
             data["routes"][p] = {str(seed): route(args, p, seed, roster) for seed in GENERATORS}
             for d in roster:
                 plans = lock_inputs(root, p, d)
@@ -138,6 +148,8 @@ if __name__ == "__main__":
     keys = ("mvtec", "ad-archive", "extra", "grid-models", "grid-trials", "qwen")
     for name in keys:
         ap.add_argument("--" + name, type=Path)
+    ap.add_argument("--ad-local", type=Path)
+    ap.add_argument("--ad-public", type=Path)
     opt = ap.parse_args()
     normals(opt.upstream, opt.run)
     if opt.verify:

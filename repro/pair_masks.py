@@ -14,6 +14,7 @@ from repro.common import read, sha, require, ident
 from repro.diagnostics import binary, overlaps, table
 from repro.pair_audit import checked, once
 from repro.pair_inputs import ARMS, COUNT
+from repro.pair_study import products
 from repro.pair_render import lock_inputs
 
 
@@ -91,7 +92,7 @@ def compare_masks(doc, root, part, real, roi):
 def analyze(args):
     root = args.run
     cv2.setNumThreads(1)
-    inputs = {p: checked(root / "checks" / f"{p}-inputs.json") for p in ("bottle", "grid")}
+    inputs = {p: checked(root / "checks" / f"{p}-inputs.json") for p in products(root)}
     normals = read(root / "normal.json")
     tasks = [
         dict(product=p, id=i, normal=normals[f"{p}/{i:03d}.png"]) for p in inputs for i in range(COUNT)

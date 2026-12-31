@@ -56,7 +56,7 @@ details>p{max-width:1110px;margin:8px 0}
 <section class="hint">
 <p>点击图像打开原始文件。最后一列显示最大连通区域附近的局部，完整图保留全部细小分支。掩膜叠加只用于检查。</p>
 <details><summary>查看口径与限制</summary>
-<p>两行都由原版 O2MAG 三分支编辑器生成。Qwen 仅提供目标掩膜。作者的面积过滤与 SSIM 匹配可随目标而改变参考图。相同编号在两行使用相同底图，且限定在同一真实训练参考池内。</p>
+<p>两行均按 O2MAG 三分支编辑规则生成。加速版在编辑时使用半精度，固定第 1 对与作者原代码逐张回放。Qwen 仅提供目标掩膜。作者的面积过滤与 SSIM 匹配可随目标而改变参考图。相同编号在两行使用相同底图，且限定在同一真实训练参考池内。</p>
 <p>内部与外部改动均为生成图与最后一次局部融合所用正常潜变量单独解码后的 RGB 平均绝对差，范围 0–255。数值小可能表示改动微弱，不能直接判定缺陷有无。展示底图采用模型输入的双线性缩放，按字节取整，仅用于观察。</p>
 <p>潜空间数字是最近邻映射到 64×64 后剩余的前景格数。网格覆盖率是把每个前景格展开为对应的 4×4 原始像素块后，覆盖的目标前景像素占比。网格开关仅显示 LocalBlend 使用的投影，其他注意力层另有各自的采样尺度。原掩膜保持不变。交叉注意力强化的词元按原版完整类名查找，带下划线的复合类名没有命中。</p>
 </details></section>
@@ -64,16 +64,17 @@ details>p{max-width:1110px;margin:8px 0}
 <script src="pairs.js"></script>
 <script>
 const $=id=>document.getElementById(id), db=window.pairs;
-const cn={broken_large:"大破损",broken_small:"小破损",contamination:"污染",bent:"弯曲",broken:"断裂",glue:"胶渍",metal_contamination:"金属污染",thread:"异物丝线"};
+const cn=/*LABELS*/{};
+const engines={"native":"作者实现","sdpa-fp16":"融合注意力 · FP16","sdpa-fp32":"融合注意力 · FP32","cache-fp16":"参考特征缓存 · FP16"};
 const pretty={ad:"AnomalyDiffusion",qwen:"Qwen EMA 50N"};
 const pad=(v,n=3)=>String(v).padStart(n,'0');
 let rows=[], pos=0;
 for(const [k,items] of Object.entries(db)){
-  const [p,d]=k.split('/'), o=new Option((p==="bottle"?"Bottle":"Grid")+" · "+cn[d]+"  ("+items.length+")",k);
+  const [p,d]=k.split('/'), o=new Option(p.replaceAll("_"," ")+" · "+(cn[d]||d.replaceAll("_"," "))+"  ("+items.length+")",k);
   o.disabled=!items.length; $("group").add(o);
 }
 const n=Object.values(db).reduce((n,items)=>n+items.length,0);
-$("progress").textContent=(n===4000?"已齐全　":"当前可查看　")+n.toLocaleString()+" / 4,000 对";
+$("progress").textContent=(n===TARGET_PAIRS?"已齐全　":"当前可查看　")+n.toLocaleString()+" / "+(TARGET_PAIRS).toLocaleString()+" 对";
 function tile(src,caption,box,mask) {
   const [x,y,w]=box||[0,0,1], style="left:"+(-100*x/w)+"%;top:"+(-100*y/w)+"%;width:"+(100/w)+"%";
   // File URLs allow image elements but may reject external CSS masks on an opaque origin.
@@ -86,12 +87,12 @@ function render(j) {
   const k=$("group").value, row=rows[pos], i=row.i, [p,d]=k.split("/");
   $("id").value=i; $("idx").max=rows.length-1;$("idx").value=pos;
   $("prev").disabled=pos===0;$("next").disabled=pos===rows.length-1;
-  $("state").textContent="#"+pad(i)+"　"+d+"　·　种子 "+row.seed+"　·　"+(row.ad.ref===row.qwen.ref?"两组使用同一参考图":"两组匹配到不同参考图");
+  $("state").textContent="#"+pad(i)+"　"+d+"　·　"+engines[row.ad.engine]+"　·　种子 "+row.seed+"　·　"+(row.ad.ref===row.qwen.ref?"两组使用同一参考图":"两组匹配到不同参考图");
   const frame="../normal512/"+p+"/"+pad(i)+".png", local=$("local").checked;
   $("grid").innerHTML=["ad","qwen"].map(a=>{
     const projected=$("projection").checked, t=row[a], box=projected?t.gridBox:t.box;
     const mask=(projected?"latent/":"../binary/")+a+"/"+k+"/"+pad(i)+".png", ref="references/"+k+"/"+t.ref, image="../generated/"+k+"/"+pad(i,4)+"/"+a+".png";
-    const how=a==="qwen"?"模型种子 "+t.model:(t.source.endsWith("refill")?"同源补采":"原始掩膜库");
+    const how=a==="qwen"?"模型种子 "+t.model:({"anomalydiffusion-refill":"同源补采","o2mag-256-reserve":"O2MAG 256 补集","anomalydiffusion-local":"本地 AD 库","anomalydiffusion-archive":"AD 归档"}[t.source]||t.source);
     const words=t.dae.length?t.dae.join(", "):"未命中";
     return `<article class="row ${a}"><div class="stat"><h2>${pretty[a]}</h2><small>${how}</small><span>面积 <b>${(100*t.area/65536).toFixed(2)}%</b></span><span>潜空间 <b>${t.latent} 格</b></span><span>网格覆盖 <b>${(100*t.coverage).toFixed(1)}%</b></span><span>内部 <b>${t.inside.toFixed(2)}</b> · 外部 <b>${t.outside.toFixed(2)}</b></span><span>强化词元 ${words}</span></div>`
       +tile(frame,"正常底图 · "+pad(i),local?box:null,mask)

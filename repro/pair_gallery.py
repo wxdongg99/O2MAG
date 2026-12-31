@@ -9,6 +9,8 @@ from repro.common import atomic, read, require, ident, sha
 from repro.diagnostics import binary
 from repro.gallery import capture, viewport
 from repro.pair_inputs import ARMS, COUNT
+from repro.pair_study import products
+from repro.data import pairs
 from repro.pair_render import lock_inputs, outputs
 from repro.pair_audit import checked, inspect_one, write_image
 
@@ -53,6 +55,7 @@ def pair(root, info, plans, label, i, seal):
             outside=round(record["diagnostic"]["outside"], 3),
             box=viewport(mask),
             source=row["source"],
+            engine=record.get("engine", "native"),
             model=row.get("model_seed"),
             noise=row.get("noise_seed"),
             dae=record["dae_tokens"],
@@ -68,12 +71,21 @@ def write_data(path, name, data):
         f.write_text(f"window.{name}={value};\n", encoding="utf8")
 
 
+def page_template(name):
+    labels = read(Path(__file__).parents[1] / "configs/mvtec_labels_zh.json")
+    require(all(d in labels for group in pairs().values() for d in group), "Missing label translation")
+    page = Path(__file__).with_name(name).read_text(encoding="utf8")
+    return page.replace("/*LABELS*/{}", json.dumps(labels, ensure_ascii=False))
+
+
 def publish(root, mvtec, workers):
     dest = root / "review"
     doc = {}
     n = 0
     with ThreadPoolExecutor(workers) as pool:
-        for p in ("bottle", "grid"):
+        for p in products(root):
+            if not (root / "checks" / f"{p}-inputs.json").is_file():
+                continue
             info = checked(root / "checks" / f"{p}-inputs.json")
             receipt = root / "checks" / f"{p}-generated.json"
             seal = checked(receipt) if receipt.exists() else None
@@ -100,7 +112,9 @@ def publish(root, mvtec, workers):
                 print(p, d, len(rows), flush=True)
     require(n, "There are no paired results yet")
     write_data(dest / "pairs.js", "pairs", doc)
-    page = Path(__file__).with_name("pair_gallery.html").read_text(encoding="utf8")
+    page = page_template("pair_gallery.html")
+    target = COUNT * sum(len(pairs()[p]) for p in products(root))
+    page = page.replace("TARGET_PAIRS", str(target))
     if (dest / "results.html").is_file():
         page = page.replace("<!-- report link -->", '<a href="results.html">查看评测结果</a>')
     with atomic(dest / "index.html") as f:

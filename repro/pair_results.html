@@ -14,7 +14,7 @@ a{color:var(--ad);text-underline-offset:3px;font-weight:520}
 nav{font-size:14px}section{padding:24px 0;border-bottom:1px solid var(--line)}
 .sub,small,figcaption,summary{font-size:13px;color:var(--muted)}.sub{max-width:1000px;margin:5px 0}
 #lead{font-size:17px;margin-top:10px;max-width:1000px}
-.tabs{display:flex;gap:4px}.tabs button{border:1px solid transparent;background:none}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;align-items:center}.tabs select{padding:5px 8px}.jump{border:none;color:var(--ad);padding:2px;background:transparent;text-decoration:underline}.diff{min-width:120px;display:inline-grid;grid-template-columns:64px 58px;align-items:center;gap:8px}.track{height:12px;position:relative;background:#edf1f3}.track::after{content:"";position:absolute;left:50%;width:1px;top:0;height:12px;background:#576975}.track i{position:absolute;top:2px;bottom:2px}.jump:hover{color:var(--qwen)}.tabs label{font-size:14px}.tabs button{border:1px solid transparent;background:none}
 .tabs button[aria-pressed=true]{color:white;background:var(--ink)}
 button,select{font:inherit;color:inherit;background:#fff;border:1px solid #b4c4ca;border-radius:4px;padding:6px 12px;cursor:pointer}
 button:hover:enabled{background:#e6eef2}button:disabled{opacity:.45}
@@ -57,13 +57,18 @@ summary{cursor:pointer}details{margin-top:14px}footer{padding-top:16px;display:f
 <nav><a href="index.html">检查配对生成图</a><a href="#labels">各类召回</a><a href="#confusion">混淆矩阵</a><a href="#image">图像质量</a><a href="#holdout">真实图预测</a></nav>
 </header>
 <section>
-<div class="bar"><h2>下游分类和定位</h2><div class="tabs" id="tabs" role="group" aria-label="汇总范围"></div></div>
+<div class="bar" id="mainTable"><h2>下游分类和定位</h2><div class="tabs" id="tabs" role="group" aria-label="汇总范围"></div></div>
 <p id="lead"></p>
 <div id="metrics" class="scroll"></div>
-<p class="sub">单位为百分比。逐种子先算两组差值，再报告均值和样本标准差。两产品平均为每个种子内 Bottle 与 Grid 等权平均。这里的三种子只改变下游训练。</p>
+<p class="sub">单位为百分比。逐种子先算两组差值，再报告均值和样本标准差。汇总时先在同一个种子内对产品等权平均。这里的三种子只改变下游训练。</p>
 <p class="sub">分类取 30 轮中 Top-1 最高的权重。定位取 200 轮中 AUROC-I、AUROC-P、AP-P 和 PRO 之和最高的权重。测试集参与选轮，成绩可能偏高。</p>
 <details><summary>检查末轮、后十轮与每个种子的选轮情况</summary>
 <div class="scroll" id="late"></div><div class="scroll" id="seeds"></div></details>
+</section>
+<section id="byProduct">
+<div class="bar"><h2>按产品比较</h2><label>排序<select id="order"><option value="product">产品名称</option><option value="top1">Top-1 增幅</option><option value="ap_p">像素 AP 增幅</option><option value="pro_p">PRO 增幅</option></select></label></div>
+<p class="sub">横条画出 Qwen 相对 AD 的百分点差值，三列使用同一刻度。点击产品名联动上方指标、混淆矩阵与逐图预测。<span id="oneClass"></span></p>
+<div id="byProductRows" class="scroll"></div>
 </section>
 <section id="labels">
 <div class="bar"><h2>按缺陷看召回率</h2><div class="legend"><b class="ad"><i class="dot"></i>AnomalyDiffusion</b><b class="qwen"><i class="dot"></i>Qwen EMA 50N</b></div></div>
@@ -74,7 +79,7 @@ summary{cursor:pointer}details{margin-top:14px}footer{padding-top:16px;display:f
 </section>
 <section id="confusion">
 <div class="bar"><h2>哪些缺陷容易混淆</h2>
-<div class="buttons"><label>产品<select id="matrixProduct"><option value="grid">Grid</option><option value="bottle">Bottle</option></select></label>
+<div class="buttons"><label>产品<select id="matrixProduct"></select></label>
 <label>分类器<select id="matrixSeed"><option value="avg">合并三个种子的票数</option></select></label></div></div>
 <p class="sub">行是真实类别，列是预测类别。绿色为正确，橙色为误判。合并时每张真实图贡献三票。点击非零数字，查看该格中的一张真实图。</p>
 <div id="matrices"></div></section>
@@ -91,6 +96,11 @@ summary{cursor:pointer}details{margin-top:14px}footer{padding-top:16px;display:f
 <div class="scroll" id="shapes"></div>
 <p class="sub">面积距离为与同类真实留出面积分布的一维 Wasserstein 距离，单位为百分点。形状 IoU 先去除空白并保持比例、方向，将长边归一到 256，再对每张候选取最接近的留出形状。以上统计均在目标和配对冻结后进行。</p>
 </section>
+<section id="native">
+<h2>与作者入口逐张回放</h2>
+<p class="sub">每种缺陷、每组预先固定编号 000，使用同一底图、掩膜、种子、参考图和 AGO 权重。误差以 0–255 通道值计。全图及掩膜内平均绝对误差按样本等权，最大值为所有通道中的最大绝对误差。复核只覆盖列出的样本。</p>
+<div class="scroll" id="nativeTable"></div>
+</section>
 <section id="holdout">
 <h2>核对真实测试图的逐张预测</h2>
 <div class="measurement">
@@ -106,15 +116,20 @@ summary{cursor:pointer}details{margin-top:14px}footer{padding-top:16px;display:f
 </section>
 <footer>
 <a href="confusion.csv">逐种子混淆矩阵</a><a href="per-seed.csv">逐种子指标</a><a href="per-label-per-seed.csv">分缺陷指标</a><a href="holdout.csv">逐图预测</a>
-<a href="generated.csv">生成图索引</a><a href="masks.csv">掩膜检查</a><a href="summary.json">完整汇总</a>
+<a href="replay-errors.csv">逐张回放误差</a><a href="generated.csv">生成图索引</a><a href="masks.csv">掩膜检查</a><a href="summary.json">完整汇总</a>
 </footer>
 </main>
 <script src="scores.js"></script>
 <script>
 const data=window.scores, $=id=>document.getElementById(id), fmt=(x,n=2)=>x.toFixed(n), sign=x=>(x>0?"+":"")+fmt(x);
-const display={mean:"两产品平均",bottle:"Bottle",grid:"Grid",ad:"AnomalyDiffusion",qwen:"Qwen EMA 50N",normal:"未编辑底图",delta:"配对差值"};
-const names={good:"正常",broken_large:"大破损",broken_small:"小破损",contamination:"污染",bent:"弯曲",broken:"断裂",glue:"胶渍",metal_contamination:"金属污染",thread:"异物丝线"};
-const arms=["ad","qwen"],products=["bottle","grid"], series=["ad","qwen","delta"];
+const display={ad:"AnomalyDiffusion",qwen:"Qwen EMA 50N",normal:"未编辑底图",delta:"配对差值"};
+const names=/*LABELS*/{};
+const arms=["ad","qwen"],products=data.products||Object.keys(data.images).map(k=>k.split("/")[0]).filter((v,i,a)=>a.indexOf(v)===i), series=["ad","qwen","delta"];
+for(const p of products)display[p]=p.replaceAll("_"," ").replace(/\b[a-z]/g,t=>t.toUpperCase());
+display.mean=products.length+" 产品平均";
+const multi=data.multiclass||products;
+display.multiclass=multi.length+" 多类产品";
+if(data.summary.multiclass)$("oneClass").textContent="Toothbrush 只有一种缺陷，分类恒为 100%，可另选多类产品平均。";
 const tab=(titles,rows)=>`<table><thead><tr>${titles.map(s=>`<th>${s}</th>`).join("")}</tr></thead><tbody>${rows.map((line,j)=>`<tr>${line.map(t=>`<td>${t}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 const label=a=>`<b class="method ${a}">${display[a]}</b>`;
 const stat=(s,d=false)=>`${d?sign(s.mean):fmt(s.mean)} <span class="sd">± ${fmt(s.sd)}</span>`;
@@ -129,11 +144,43 @@ function show(p){
  const s=data.summary[p];
  $("tabs").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.value===p));
  $("lead").textContent=`${display[p]}　Qwen 相对 AnomalyDiffusion 的分类 Top-1 ${sign(s.top1.delta.mean)} 个百分点，定位 AP-P ${sign(s.ap_p.delta.mean)} 个百分点。`;
- if(p==="mean")$("lead").textContent+=" 分产品看，Bottle 的 AP-P "+sign(data.summary.bottle.ap_p.delta.mean)+"，Grid 的 AP-P "+sign(data.summary.grid.ap_p.delta.mean)+"。";
+ const used=p==="mean"?products:(p==="multiclass"?multi:[p]);
+ if(used.length>1){
+  const wins=key=>used.filter(v=>data.summary[v][key].delta.mean>1e-6).length;
+  $("lead").textContent+=" 其中 "+wins("top1")+" 个产品的分类提高，"+wins("ap_p")+" 个产品的 AP-P 提高。";
+ }else{
+  $("matrixProduct").value=p;matrices();
+  $("evalPick").selectedIndex=data.samples.findIndex(r=>r.id.startsWith(p+"/"));holdout();
+  if(group(p).length===1)$("lead").textContent+=" 该产品只有一个缺陷类别，Top-1 没有区分能力。";
+ }
+ $("productSelect").value=used.length===1?p:"";
  $("metrics").innerHTML=scoreTable(p,["top1","macro_recall","auroc_i","auroc_p","ap_p","f1_p","pro_p"],["Top-1","宏召回","AUROC-I","AUROC-P","AP-P","F1-P","PRO"]);
  $("late").innerHTML=scoreTable(p,["top1","final_top1","late_top1","ap_p","final_ap_p","pro_p","final_pro_p"],["Top-1 最高","第 30 轮","21–30 轮均值","AP-P 选中","AP-P 末轮","PRO 选中","PRO 末轮"]);
- const lines=data.by_seed.filter(r=>p==="mean"||p===r.product).map(r=>[display[r.product],label(r.arm),r.seed,r.cls_epoch,r.correct+"/"+r.total,fmt(r.top1),fmt(r.final_top1),r.loc_epoch,fmt(r.ap_p),fmt(r.pro_p)]);
+ const lines=data.by_seed.filter(r=>used.includes(r.product)).map(r=>[display[r.product],label(r.arm),r.seed,r.cls_epoch,r.correct+"/"+r.total,fmt(r.top1),fmt(r.final_top1),r.loc_epoch,fmt(r.ap_p),fmt(r.pro_p)]);
  $("seeds").innerHTML=tab(["产品","来源","种子","分类轮","正确数","Top-1","末轮","定位轮","AP-P","PRO"],lines);
+}
+function productRows(){
+ const key=$("order").value,order=[...products];
+ if(key!=="product")order.sort((u,v)=>data.summary[v][key].delta.mean-data.summary[u][key].delta.mean);
+ const extent=Math.max(1,...products.flatMap(p=>["top1","ap_p","pro_p"].map(k=>Math.abs(data.summary[p][k].delta.mean))));
+ const bar=x=>{
+  const w=Math.abs(x)/extent*50;
+  return `<span class="diff"><span class="track"><i style="width:${w}%;left:${x>0?50:50-w}%;background:${x>0?"var(--qwen)":"var(--accent)"}"></i></span>${sign(x)}</span>`;
+ };
+ const lines=order.map(p=>{
+  const s=data.summary[p],base=data.by_seed.find(v=>v.product===p);
+  return [`<button class="jump" data-p="${p}">${display[p]}</button>`,group(p).length,base.total,...arms.map(a=>stat(s.top1[a])),bar(s.top1.delta.mean),...arms.map(a=>stat(s.ap_p[a])),bar(s.ap_p.delta.mean),bar(s.pro_p.delta.mean)];
+ });
+ $("byProductRows").innerHTML=tab(["产品","缺陷类","分类样本","AD Top-1","Qwen Top-1","Δ Top-1","AD AP-P","Qwen AP-P","Δ AP-P","Δ PRO"],lines);
+ $("byProductRows").querySelectorAll(".jump").forEach(b=>b.onclick=()=>{show(b.dataset.p);$("mainTable").scrollIntoView()});
+}
+function nativeRows(){
+ const rows=products.map(p=>{
+  const r=(data.replay||[]).filter(v=>v.product===p);
+  if(!r.length)return null;
+  return [display[p],r.length,r[0].engine,fmt(avg(r.map(x=>x.mae)),5),fmt(avg(r.map(x=>x.inside)),5),fmt(Math.max(...r.map(x=>x.inside)),5),Math.max(...r.map(x=>x.p99)),Math.max(...r.map(x=>x.max_abs))];
+ }).filter(Boolean);
+ $("nativeTable").innerHTML=tab(["产品","样本数","生成引擎","全图误差","掩膜内误差","最差单张掩膜内误差","最大 P99","最大值"],rows);
 }
 function classes(){
  const all=[];for (const p of products) {
@@ -203,10 +250,13 @@ function holdout(){
     return tile(a+"-"+t,display[a]+(pred.length?" · "+shown.map(x=>names[x]).join(" / "):""));
  }).join("");
 }
-$("scope").textContent=`${data.proof.pairs.toLocaleString()} 对生成样本　·　${data.proof.samples} 张真实测试图　·　${Object.keys(data.proof.fits).length} 个下游模型　·　作者入口 ${data.proof.identical}/${data.proof.replays} 张逐字节一致`;
-for (const p of ["mean",...products]){
+$("scope").textContent=`${data.proof.pairs.toLocaleString()} 对生成样本　·　${data.proof.samples} 张真实测试图　·　${Object.keys(data.proof.fits).length} 个下游模型　·　原生回放 ${data.proof.replays} 张，逐字节一致 ${data.proof.identical} 张`;
+for (const p of ["mean",...(data.summary.multiclass?["multiclass"]:[])]){
  const btn=document.createElement("button");btn.value=p;btn.textContent=display[p];btn.onclick=()=>show(p);$("tabs").append(btn);
 }
+const combo=document.createElement("select");combo.id="productSelect";combo.setAttribute("aria-label","查看单个产品");combo.add(new Option("选择单个产品",""));combo.firstChild.disabled=true;
+for(const p of products){combo.add(new Option(display[p],p));$("matrixProduct").add(new Option(display[p],p))}
+combo.onchange=()=>show(combo.value);$("tabs").append(combo);
 for (const s of data.samples){
  const [p,,d,file]=s.id.split("/");$("evalPick").add(new Option(display[p]+" · "+names[d]+" / "+file,s.id));
 }
@@ -215,6 +265,7 @@ $("evalPick").onchange=holdout;$("which").onchange=holdout;
 $("back").onclick=()=>{--$("evalPick").selectedIndex;holdout()};$("forward").onclick=()=>{++$("evalPick").selectedIndex;holdout()};
 for (const seed of data.seeds)$("matrixSeed").add(new Option("种子 "+seed,seed));
 $("matrixProduct").onchange=matrices;$("matrixSeed").onchange=matrices;
-show("mean");classes();matrices();quality();holdout();
+$("order").onchange=productRows;
+show("mean");productRows();classes();matrices();quality();nativeRows();holdout();
 </script>
 </html>
