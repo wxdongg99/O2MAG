@@ -6,7 +6,7 @@ import unittest
 
 import torch
 from triag.mca_p2p import McaControlReplace
-from repro.paired_fast import self_attention, cross_attention, gates
+from repro.paired_fast import self_attention, cross_attention, gates, _sdpa
 from repro.pair_replay import within_tolerance
 
 
@@ -74,6 +74,21 @@ class FusedAttention(unittest.TestCase):
         expected = self.native(q, k, v, 20, True)
         y = cross_attention(q, k, v, self.scale, self.level[-1])
         torch.testing.assert_close(y, expected, rtol=2e-5, atol=2e-6)
+
+    @unittest.skipUnless(torch.cuda.is_available(), "CUDA smoke")
+    def test_masked_sdpa_alias_matches_stock_cuda(self):
+        for n, d in ((64, 160), (256, 160), (1024, 80), (4096, 40)):
+            q, k, v = [
+                torch.randn(4, n, 8, d, dtype=torch.half, device="cuda").transpose(1, 2)
+                for _ in range(3)
+            ]
+            mask = torch.rand(4, 1, 1, n, device="cuda") > 0.8
+            bias = torch.zeros_like(mask, dtype=q.dtype).masked_fill_(~mask, -torch.inf)
+            expected = torch.nn.functional.scaled_dot_product_attention(
+                q, k, v, attn_mask=bias, scale=0.17
+            )
+            output = _sdpa(q, k, v, 0.17, mask)
+            torch.testing.assert_close(expected, output, rtol=0, atol=0)
 
     def test_small_defect_drift_is_not_hidden_by_background(self):
         self.assertTrue(within_tolerance(dict(mae=0.1, inside=0.5, p99=1)))

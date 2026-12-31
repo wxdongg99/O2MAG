@@ -24,7 +24,21 @@ def _sdpa(q, k, v, scale, keep=None):
     valid = keep.any(-1, keepdim=True)
     allow = keep | ~valid
     bias = torch.zeros_like(keep, dtype=q.dtype).masked_fill_(~allow, -torch.inf)
-    result = F.scaled_dot_product_attention(q, k, v, attn_mask=bias, scale=scale)
+    if (
+        q.is_cuda
+        and q.dtype == torch.float16
+        and torch.__version__.split("+")[0] == "2.1.2"
+        and k.shape[-2] % 8 == 0
+    ):
+        # PyTorch 2.1.2 SDPA materializes a 4 x 8 x 4096 x 4096 bias for the
+        # fused memory-efficient backend. Its underlying ATen operator also
+        # accepts zero-stride views. Keep this optimization pinned to that ABI.
+        mask = bias.expand(q.shape[0], q.shape[1], q.shape[2], k.shape[2])
+        result = torch.ops.aten._scaled_dot_product_efficient_attention(
+            q, k, v, mask, False, 0.0, False, scale=scale
+        )[0]
+    else:
+        result = F.scaled_dot_product_attention(q, k, v, attn_mask=bias, scale=scale)
     return torch.where(valid, result, v.mean(dim=-2, keepdim=True))
 
 
@@ -126,6 +140,7 @@ class FastRenderer:
         self.unet = (
             deepcopy(self.pipe.unet).to(dtype=self.dtype, memory_format=torch.channels_last).eval()
         )
+        torch.cuda.empty_cache()
         self.graph = graph
         self.calls = {}
         self.phase = None
