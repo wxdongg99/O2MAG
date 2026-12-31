@@ -70,3 +70,11 @@ tools/reproduce paired gallery --run "$RUN" --mvtec "$MVTEC"
 每个新增产品须完成 12 个独立拟合。按[第一轮的训练命令](PAIRED_500_zh.md)分别执行 `paired eval run`，同一产品的两个条件和三个种子复用相同的测试清单。原脚本固定逻辑卡 6，定位训练机需要可枚举至少七张卡，使用分配的单个 GPU UUID 做映射。真实输入、PNG 训练图和掩膜均按哈希逐项检查，测试和独立回放同样在选中权重上完成。所有结果齐全后执行 `tools/reproduce paired report --run "$RUN" --mvtec "$MVTEC"`，查看 `review/results.html` 和 `review/replay-errors.csv`。实验中可独立更新生成图检查页。
 
 在 `review/overview.html` 可以同时浏览所有缺陷的同一编号。默认 000，不按效果挑图。勾选局部时，两个来源分别围绕各自的目标裁取显示区域；原始输出始终保持 512×512。点击图对跳转至 `index.html`，检查真实参考、目标投影和 000 号的原版回放。
+
+### Zipper 的区域诊断
+
+现有外部前景图可能只覆盖链齿。对于布边和布面缺陷，未与该区域相交不等于生成到了背景。可以对已锁定的 500 张正常输入做一个辅助检查。以 512 像素正常底图上灰度低于 180、210、240 的区域近似深色链齿和布带。分别统计目标完全未相交的数量、交叠像素不足目标一半的数量和每张目标的平均覆盖比例。灰度阈值仅适用于这批白底样本，不能把这些数量解释为生成失败数。本项不修改掩膜或控制评测样本。
+
+```bash
+PYTHONPATH=. python tools/zipper_placement.py --run "$RUN"
+```
